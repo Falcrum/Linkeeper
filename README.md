@@ -1,65 +1,53 @@
 # Linkeeper
 
-Aplikacja na Windows, która zbiera zakładki ze wszystkich przeglądarek, wyszukuje duplikaty i martwe linki,
-porządkuje foldery i nazwy, a na końcu bezpiecznie zapisuje zmiany z powrotem do przeglądarek.
+**All your bookmarks, from every browser, cleaned up in one place.**
 
-**Stack:** Tauri 2 (Rust) · React 19 · TypeScript · Motion · Vite
+Linkeeper is a free Windows app that gathers the bookmarks from all the browsers on your computer, helps you tidy them up, and then writes the result back to every browser – safely, with a backup made first.
 
-## Wymagania
-- Node.js 22+
-- Rust (stable) przez [rustup](https://rustup.rs) z toolchainem `x86_64-pc-windows-msvc`
-- Visual Studio Build Tools z komponentem „Programowanie aplikacji klasycznych w C++”
-- WebView2 (jest w Windows 11)
+[**⬇ Download the latest version**](https://github.com/Falcrum/Linkeeper/releases/latest)
 
-## Uruchamianie
-```powershell
-npm install
-npm run tauri dev      # aplikacja okienkowa z hot reload
-npm run dev            # sam interfejs w przeglądarce (http://localhost:1420)
-npm run tauri build    # instalator NSIS w src-tauri/target/release/bundle/nsis
-```
+## What it does
 
-## Struktura
-```
-src/
-  styles/        tokeny design systemu (kolory, typografia, ruch) + style globalne
-  components/ui  biblioteka komponentów: Button, Card, Badge, Segmented, Toast, Progress…
-  components/shell  pasek tytułu, sidebar, paleta poleceń (Ctrl+K)
-  pages/         widoki aplikacji
-  lib/           motion presets, motyw, most do Tauri, trasy
-src-tauri/       rdzeń w Rust, konfiguracja okna i instalatora
-```
+- **Finds every browser and profile** – Chrome, Edge, Opera, Opera GX, Brave, Vivaldi, Yandex, Chromium, Firefox, Zen, LibreWolf, Waterfox and Floorp, including all their profiles.
+- **Duplicates** – spots the same page saved several times (even with slightly different addresses) and merges them in one click.
+- **Dead links** – checks which sites no longer exist, which have moved, and lets you remove or update them. Pages that only need a login are never treated as dead.
+- **Short, clear names** – suggests a short name for each bookmark that says what the site actually is, in plain style (`Ventusky`) or with a topic (`WEATHER RADAR | Ventusky`).
+- **Folders by topic** – proposes a tidy folder structure based on what your pages are about. You can rename or skip any folder before applying it.
+- **Writes back to all browsers** – your cleaned-up library goes back to every browser. Linkeeper closes the browsers for you while it saves and reopens them afterwards.
+- **Undo and backups** – every change can be undone (Ctrl+Z) until you save, and a backup of each browser is made automatically before anything is written. Restoring takes one click.
 
-## Plan
-| Faza | Zakres | Status |
-|---|---|---|
-| 0 | Szkielet, design system, okno z Mica, CI | ✅ |
-| 1 | Odczyt przeglądarek i biblioteka główna | ✅ (wymaga weryfikacji na Windows) |
-| 2 | Duplikaty, scalanie, historia zmian z cofaniem (Ctrl+Z) | ✅ |
-| 3 | Martwe linki: sprawdzanie, usuwanie, aktualizacja przeniesionych adresów | ✅ |
-| 4 | Zapis do przeglądarek (Chromium, Firefox) z kopią zapasową | ✅ |
-| 5 | Instalator, deinstalator, automatyczne aktualizacje (podpis kodu – później) | ✅ |
-| 6 | Reorganizacja folderów i krótkie nazwy (silnik AI ✅: API Claude + most przez Claude/ChatGPT/Gemini/Grok) | ✅ |
-| 7 | Rozszerzenie przeglądarki (zgodność z Sync) | |
-| 8 | Szlif | |
+## AI features
 
-## Obsługiwane przeglądarki
-**Chromium:** Chrome (także Beta i Canary), Edge, Opera, Opera GX, Brave, Vivaldi, Yandex, Chromium
-**Gecko:** Firefox, Zen, LibreWolf, Waterfox, Floorp
+Short names and folder suggestions use AI. You choose how:
 
-Wszystkie profile każdej przeglądarki są wykrywane automatycznie (`Local State` / `profiles.ini`).
-Skan tylko czyta – Firefox jest czytany z kopii `places.sqlite`, więc może być w tym czasie otwarty.
+- **Your AI chat app** – no key needed. Linkeeper prepares a prompt, you paste it into Claude, ChatGPT, Gemini or Grok, and paste the answer back.
+- **Anthropic API key** – fully automatic. Your key is stored in Windows Credential Manager and never leaves your computer except to talk to the API. The app shows an estimated cost before it starts.
 
-## AI
+Only page titles and addresses are sent for analysis. Nothing changes in your browsers until you press **Save**.
 
-Dwa tryby (Ustawienia → Sztuczna inteligencja):
+## Installing
 
-- **Aplikacja AI (most)** – bez klucza, na Twojej subskrypcji Claude, ChatGPT, Gemini lub Grok. Linkeeper przygotowuje polecenie, wklejasz je do czatu, a odpowiedź z powrotem.
-- **Klucz API Anthropic** – w pełni automatycznie. Klucz jest przechowywany w Menedżerze poświadczeń Windows. Modele: Opus 5.5 (domyślny), Sonnet 5.5, Haiku 5.5.
+1. Download `Linkeeper_x.y.z_x64-setup.exe` from the [latest release](https://github.com/Falcrum/Linkeeper/releases/latest).
+2. Run it. Windows SmartScreen may warn you because the installer is not code-signed yet – choose **More info → Run anyway**.
+3. Linkeeper installs for your user account only (no administrator rights needed).
 
-## Wydania i aktualizacje
-1. `npm run release -- 0.2.0` – podbija wersję, tworzy tag `v0.2.0` i wypycha go.
-2. GitHub Actions → **Release** buduje instalator i publikuje wydanie z plikiem `latest.json`.
-3. Zainstalowany Linkeeper sprawdza `latest.json` przy starcie i instaluje tylko aktualizacje podpisane kluczem projektu.
+Linkeeper updates itself – new versions are offered automatically, or check in **Settings → Updates**.
+To uninstall, use **Windows Settings → Apps → Installed apps → Linkeeper**.
 
-Klucz prywatny do podpisu aktualizacji nie jest w repozytorium – jest w sekrecie `TAURI_SIGNING_PRIVATE_KEY`.
+## Good to know
+
+- Scanning only reads your bookmarks; it never changes them.
+- If you use browser sync (Chrome, Edge or Opera account sync), the sync server may bring removed bookmarks back. Firefox Sync applies the changes to your other devices too.
+- Requires Windows 10 or 11 (64-bit).
+
+## Feedback
+
+Found a bug or have an idea? [Open an issue](https://github.com/Falcrum/Linkeeper/issues).
+
+## License
+
+Linkeeper is free for personal and other noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
+You may share it, but you must keep the copyright notice and the license with it – you may not present it as your own work or sell it.
+For commercial use, please get in touch.
+
+Copyright © 2026 Kamil Falenta

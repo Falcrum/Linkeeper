@@ -3,6 +3,7 @@ name = "linkeeper"
 version = "0.1.2"
 description = "Bookmark manager for all your browsers"
 edition = "2021"
+license-file = "../LICENSE.md"
 rust-version = "1.80"
 
 [lib]

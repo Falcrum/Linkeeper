@@ -63,7 +63,9 @@
         "displayLanguageSelector": false
       }
     },
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "copyright": "Copyright © 2026 Kamil Falenta",
+    "license": "PolyForm-Noncommercial-1.0.0"
   },
   "plugins": {
     "updater": {

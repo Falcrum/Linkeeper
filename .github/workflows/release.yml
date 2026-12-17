@@ -53,8 +53,8 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: Linkeeper ${{ github.ref_name }}
           releaseBody: |
-            Pobierz plik **Linkeeper_…_x64-setup.exe** i uruchom.
-            Zainstalowany Linkeeper zaktualizuje się sam (Ustawienia → Aktualizacje).
+            Download **Linkeeper_…_x64-setup.exe** below and run it.
+            Already installed? Linkeeper updates itself (Settings → Updates).
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
