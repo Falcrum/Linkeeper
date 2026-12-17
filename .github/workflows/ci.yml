@@ -40,10 +40,10 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
-      - name: Clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
       - name: Build installer
         run: npx tauri build --bundles nsis
       - uses: actions/upload-artifact@v5
