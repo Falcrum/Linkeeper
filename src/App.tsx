@@ -19,6 +19,7 @@ import { LinkCheckProvider } from "./lib/linkcheck";
 import { ChangesBar } from "./components/shell/ChangesBar";
 import "./pages/duplicates.css";
 import { Settings } from "./pages/Settings";
+import { Sync } from "./pages/Sync";
 import "./pages/pages.css";
 
 export default function App() {
@@ -65,6 +66,7 @@ export default function App() {
                       {route === "backups" && <Backups />}
                       {route === "duplicates" && <Duplicates />}
                       {route === "deadlinks" && <DeadLinks />}
+                      {route === "sync" && <Sync onNavigate={navigate} />}
                       {r.phase && <ComingSoon route={r} />}
                     </motion.div>
                   </AnimatePresence>

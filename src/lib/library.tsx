@@ -5,7 +5,7 @@ import { demoLibrary } from "./demo";
 import { countRedundant } from "./duplicates";
 import { applyOps } from "./ops";
 import { isTauri } from "./tauri";
-import type { BNode, Library, Op, OpRecord, ScanProgress } from "./types";
+import type { BNode, Library, Op, OpRecord, PlanItem, ScanProgress, SyncPlan, WriteReport } from "./types";
 
 interface Indexes {
   byId: Map<string, BNode>;
@@ -28,6 +28,9 @@ interface LibraryCtx {
   apply: (label: string, op: Op) => Promise<void>;
   undo: () => Promise<string | null>;
   redo: () => Promise<string | null>;
+  syncPlan: () => Promise<SyncPlan>;
+  /** Zapisuje oczekujące zmiany do przeglądarek (kopia → zapis → ponowny skan). */
+  writeToBrowsers: () => Promise<WriteReport>;
 }
 
 const Ctx = createContext<LibraryCtx | null>(null);
@@ -74,6 +77,33 @@ function demoAssemble(): Library {
     ops: demoOps.map((o) => ({ ...o })),
     stats: { sources: base.sources.length, bookmarks: urls.length, folders: nodes.length - urls.length, unique, duplicates: keys.length - unique, redundant: countRedundant(nodes) },
   };
+}
+
+
+/** Odpowiednik `writeback::diff` – tylko do podglądu. */
+function demoPlan(): SyncPlan {
+  if (!demoBase) return { items: [], pendingOps: 0 };
+  const pendingOps = demoOps.filter((o) => !o.undone && !o.synced);
+  const after = applyOps(demoBase.nodes, demoOps);
+  const afterById = new Map(after.map((n) => [n.id, n]));
+  const per = new Map<string, PlanItem>();
+  const item = (key: string) => {
+    let it = per.get(key);
+    if (!it) {
+      const s = demoBase!.sources.find((x) => x.key === key)!;
+      it = { key, browser: s.browser, browserName: s.browserName, profileName: s.profileName, removedUrls: 0, removedFolders: 0, updatedUrls: 0, running: false, found: true };
+      per.set(key, it);
+    }
+    return it;
+  };
+  for (const n of demoBase.nodes) {
+    const a = afterById.get(n.id);
+    if (!a) {
+      if (n.kind === "url") item(n.source).removedUrls++;
+      else item(n.source).removedFolders++;
+    } else if (n.kind === "url" && a.url !== n.url) item(n.source).updatedUrls++;
+  }
+  return { items: [...per.values()], pendingOps: pendingOps.length };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -153,7 +183,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         demoOps = demoOps.filter((o) => !o.undone);
         demoOps.push({ seq: ++demoSeq, label: args.label as string, op: args.op as Op, createdAt: Date.now(), undone: false });
       } else if (cmd === "undo") {
-        const last = [...demoOps].reverse().find((o) => !o.undone);
+        const last = [...demoOps].reverse().find((o) => !o.undone && !o.synced);
         if (last) last.undone = true;
       } else {
         const first = demoOps.find((o) => o.undone);
@@ -170,7 +200,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const apply = useCallback(async (label: string, op: Op) => { await mutate("apply_op", { label, op }); }, [mutate]);
 
   const undo = useCallback(async () => {
-    const target = library?.ops.filter((o) => !o.undone).at(-1);
+    const target = library?.ops.filter((o) => !o.undone && !o.synced).at(-1);
     if (!target) return null;
     await mutate("undo");
     return target.label;
@@ -183,12 +213,38 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     return target.label;
   }, [library, mutate]);
 
+  const syncPlan = useCallback(async (): Promise<SyncPlan> => {
+    if (isTauri) return invoke<SyncPlan>("sync_plan");
+    return demoPlan();
+  }, []);
+
+  const writeToBrowsers = useCallback(async (): Promise<WriteReport> => {
+    if (isTauri) {
+      const report = await invoke<WriteReport>("write_to_browsers");
+      setLibrary(report.library);
+      return report;
+    }
+    const plan = demoPlan();
+    if (!demoBase || !plan.items.length) throw "Brak zmian do zapisania.";
+    await sleep(1400);
+    demoBase = { ...demoBase, nodes: applyOps(demoBase.nodes, demoOps) };
+    demoOps = demoOps.map((o) => (!o.undone && !o.synced ? { ...o, synced: true } : o));
+    const lib = demoAssemble();
+    setLibrary(lib);
+    return {
+      results: plan.items.map((i) => ({ key: i.key, browserName: i.browserName, profileName: i.profileName, ok: true, error: null, removed: i.removedUrls, updated: i.updatedUrls, skippedUrls: 0 })),
+      backupId: `${Date.now()}-before-write`,
+      synced: true,
+      library: lib,
+    };
+  }, []);
+
   const index = useMemo(() => buildIndexes(library), [library]);
-  const pending = useMemo(() => library?.ops.filter((o) => !o.undone) ?? [], [library]);
+  const pending = useMemo(() => library?.ops.filter((o) => !o.undone && !o.synced) ?? [], [library]);
   const canRedo = !!library?.ops.some((o) => o.undone);
 
   return (
-    <Ctx.Provider value={{ library, index, loading, scanning, progress, lastError, scan, pending, canRedo, apply, undo, redo }}>
+    <Ctx.Provider value={{ library, index, loading, scanning, progress, lastError, scan, pending, canRedo, apply, undo, redo, syncPlan, writeToBrowsers }}>
       {children}
     </Ctx.Provider>
   );

@@ -9,7 +9,7 @@ use anyhow::Result;
 use rusqlite::{params, Connection};
 use std::path::Path;
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 pub fn open(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
@@ -79,6 +79,9 @@ fn migrate(conn: &Connection) -> Result<()> {
              );",
         )?;
     }
+    if v < 4 {
+        conn.execute_batch("ALTER TABLE ops ADD COLUMN synced INTEGER NOT NULL DEFAULT 0;")?;
+    }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
@@ -132,6 +135,12 @@ pub fn replace_all(conn: &mut Connection, lib: &Library) -> Result<()> {
 }
 
 pub fn load(conn: &Connection) -> Result<Library> {
+    let (sources, nodes) = load_scan(conn)?;
+    Ok(Library::with_ops(sources, nodes, load_ops(conn)?))
+}
+
+/// Surowy wynik ostatniego skanu – bez nałożonych zmian użytkownika.
+pub fn load_scan(conn: &Connection) -> Result<(Vec<Source>, Vec<Node>)> {
     let mut s = conn.prepare(
         "SELECT key, browser, browser_name, engine, profile_name, profile_dir, bookmarks_path, scanned_at, error
          FROM sources ORDER BY ord",
@@ -172,7 +181,7 @@ pub fn load(conn: &Connection) -> Result<Library> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
-    Ok(Library::with_ops(sources, nodes, load_ops(conn)?))
+    Ok((sources, nodes))
 }
 
 fn engine_str(e: Engine) -> &'static str {
@@ -189,20 +198,32 @@ fn kind_str(k: NodeKind) -> &'static str {
     }
 }
 
-fn load_ops(conn: &Connection) -> Result<Vec<OpRecord>> {
-    let mut s = conn.prepare("SELECT seq, label, payload, created_at, undone FROM ops ORDER BY seq")?;
+pub fn load_ops(conn: &Connection) -> Result<Vec<OpRecord>> {
+    let mut s = conn.prepare("SELECT seq, label, payload, created_at, undone, synced FROM ops ORDER BY seq")?;
     let rows = s.query_map([], |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)? != 0))
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, i64>(3)?,
+            r.get::<_, i64>(4)? != 0,
+            r.get::<_, i64>(5)? != 0,
+        ))
     })?;
     let mut out = Vec::new();
     for row in rows {
-        let (seq, label, payload, created_at, undone) = row?;
+        let (seq, label, payload, created_at, undone, synced) = row?;
         // Nieznany format (np. z nowszej wersji) pomijamy zamiast psuć całą bibliotekę.
         if let Ok(op) = serde_json::from_str::<Op>(&payload) {
-            out.push(OpRecord { seq, label, op, created_at, undone });
+            out.push(OpRecord { seq, label, op, created_at, undone, synced });
         }
     }
     Ok(out)
+}
+
+/// Oznacza wszystkie oczekujące zmiany jako zapisane do przeglądarek.
+pub fn mark_synced(conn: &Connection) -> Result<usize> {
+    Ok(conn.execute("UPDATE ops SET synced = 1 WHERE undone = 0 AND synced = 0", [])?)
 }
 
 /// Dodaje operację. Nowa zmiana kasuje możliwość ponowienia cofniętych.
@@ -220,7 +241,7 @@ pub fn push_op(conn: &mut Connection, label: &str, op: &Op) -> Result<()> {
 /// Cofa ostatnią aktywną operację. Zwraca jej etykietę.
 pub fn undo(conn: &Connection) -> Result<Option<String>> {
     let last: Option<(i64, String)> = conn
-        .query_row("SELECT seq, label FROM ops WHERE undone = 0 ORDER BY seq DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row("SELECT seq, label FROM ops WHERE undone = 0 AND synced = 0 ORDER BY seq DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
         .ok();
     if let Some((seq, label)) = last {
         conn.execute("UPDATE ops SET undone = 1 WHERE seq = ?1", [seq])?;

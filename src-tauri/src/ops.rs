@@ -30,13 +30,15 @@ pub struct OpRecord {
     pub op: Op,
     pub created_at: i64,
     pub undone: bool,
+    /// Zapisana już do przeglądarek – nie nakładamy jej ponownie i nie da się jej cofnąć.
+    pub synced: bool,
 }
 
 /// Nakłada aktywne (niecofnięte) operacje na węzły ze skanu.
 pub fn apply(mut nodes: Vec<Node>, ops: &[OpRecord]) -> Vec<Node> {
     let mut removed: HashSet<&str> = HashSet::new();
     let mut urls: HashMap<&str, &str> = HashMap::new();
-    for r in ops.iter().filter(|r| !r.undone) {
+    for r in ops.iter().filter(|r| !r.undone && !r.synced) {
         match &r.op {
             Op::Remove { ids } => removed.extend(ids.iter().map(String::as_str)),
             Op::SetUrl { changes } => {
@@ -89,6 +91,7 @@ mod tests {
             op: Op::Remove { ids: ids.iter().map(|s| s.to_string()).collect() },
             created_at: 0,
             undone,
+            synced: false,
         }
     }
 
@@ -136,6 +139,7 @@ mod tests {
             op: Op::SetUrl { changes: vec![UrlChange { id: id.clone(), url: "https://www.ventusky.com/pl".into() }] },
             created_at: 0,
             undone,
+            synced: false,
         };
         let after = apply(base.clone(), &[op(false)]);
         let n = after.iter().find(|n| n.id == id).unwrap();

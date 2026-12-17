@@ -93,6 +93,7 @@ export interface OpRecord {
   op: Op;
   createdAt: number;
   undone: boolean;
+  synced?: boolean;
 }
 
 export type LinkStatus = "ok" | "redirect" | "dead" | "unsure" | "blocked" | "skipped";
@@ -111,4 +112,39 @@ export interface LinkProgress {
   done: number;
   total: number;
   result: CheckResult;
+}
+
+export interface PlanItem {
+  key: string;
+  browser: string;
+  browserName: string;
+  profileName: string;
+  removedUrls: number;
+  removedFolders: number;
+  updatedUrls: number;
+  running: boolean;
+  found: boolean;
+}
+
+export interface SyncPlan {
+  items: PlanItem[];
+  pendingOps: number;
+}
+
+export interface WriteResult {
+  key: string;
+  browserName: string;
+  profileName: string;
+  ok: boolean;
+  error: string | null;
+  removed: number;
+  updated: number;
+  skippedUrls: number;
+}
+
+export interface WriteReport {
+  results: WriteResult[];
+  backupId: string;
+  synced: boolean;
+  library: Library;
 }

@@ -37,7 +37,7 @@ src-tauri/       rdzeń w Rust, konfiguracja okna i instalatora
 | 1 | Odczyt przeglądarek i biblioteka główna | ✅ (wymaga weryfikacji na Windows) |
 | 2 | Duplikaty, scalanie, historia zmian z cofaniem (Ctrl+Z) | ✅ |
 | 3 | Martwe linki: sprawdzanie, usuwanie, aktualizacja przeniesionych adresów | ✅ |
-| 4 | Zapis do przeglądarek (backupy ✅) | ⏳ |
+| 4 | Zapis do przeglądarek (Chromium, Firefox) z kopią zapasową | ✅ |
 | 5 | Instalator, autoupdate, podpis kodu | |
 | 6 | Reorganizacja folderów i krótkie nazwy (silnik AI ✅: API Claude + most przez Claude/ChatGPT/Gemini/Grok) | ⏳ |
 | 7 | Rozszerzenie przeglądarki (zgodność z Sync) | |

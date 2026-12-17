@@ -17,7 +17,7 @@ export function applyOps(nodes: BNode[], ops: OpRecord[]): BNode[] {
   const removed = new Set<string>();
   const urls = new Map<string, string>();
   for (const o of ops) {
-    if (o.undone) continue;
+    if (o.undone || o.synced) continue;
     if (o.op.type === "remove") o.op.ids.forEach((id) => removed.add(id));
     else o.op.changes.forEach((c) => urls.set(c.id, c.url));
   }

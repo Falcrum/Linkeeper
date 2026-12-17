@@ -7,6 +7,7 @@ mod model;
 mod ops;
 mod scan;
 mod urlnorm;
+mod writeback;
 
 use backup::{Backup, Reason};
 use model::Library;
@@ -235,6 +236,157 @@ fn cancel_link_check(state: tauri::State<'_, LinkCheckState>) {
     state.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlanItem {
+    key: String,
+    browser: String,
+    browser_name: String,
+    profile_name: String,
+    removed_urls: usize,
+    removed_folders: usize,
+    updated_urls: usize,
+    running: bool,
+    /// Profil nadal istnieje na dysku.
+    found: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncPlan {
+    items: Vec<PlanItem>,
+    pending_ops: usize,
+}
+
+fn build_plan(db: &std::path::Path) -> anyhow::Result<(SyncPlan, std::collections::BTreeMap<String, writeback::Changes>)> {
+    let conn = library::open(db)?;
+    let (sources, base) = library::load_scan(&conn)?;
+    let ops = library::load_ops(&conn)?;
+    let pending_ops = ops.iter().filter(|o| !o.undone && !o.synced).count();
+    let changes = writeback::diff(&base, &ops);
+    let profiles = browsers::discover();
+    let defs: Vec<(&str, &str)> = browsers::BROWSERS.iter().map(|d| (d.id, d.exe)).collect();
+    let running = backup::running(&defs);
+    let items = changes
+        .iter()
+        .filter_map(|(key, c)| {
+            let s = sources.iter().find(|s| &s.key == key)?;
+            Some(PlanItem {
+                key: key.clone(),
+                browser: s.browser.clone(),
+                browser_name: s.browser_name.clone(),
+                profile_name: s.profile_name.clone(),
+                removed_urls: c.removed_urls,
+                removed_folders: c.removed_folders,
+                updated_urls: c.set_url.len(),
+                running: running.iter().any(|r| r == &s.browser),
+                found: profiles.iter().any(|p| &p.key() == key),
+            })
+        })
+        .collect();
+    Ok((SyncPlan { items, pending_ops }, changes))
+}
+
+/// Co zostanie zapisane do której przeglądarki (i czy jest teraz uruchomiona).
+#[tauri::command]
+async fn sync_plan(paths: tauri::State<'_, Paths>) -> CmdResult<SyncPlan> {
+    let db = paths.db.clone();
+    blocking(move || Ok(build_plan(&db)?.0)).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WriteResult {
+    key: String,
+    browser_name: String,
+    profile_name: String,
+    ok: bool,
+    error: Option<String>,
+    removed: usize,
+    updated: usize,
+    skipped_urls: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WriteReport {
+    results: Vec<WriteResult>,
+    backup_id: String,
+    /// Wszystko zapisane – zmiany oznaczone jako zsynchronizowane.
+    synced: bool,
+    library: Library,
+}
+
+/// Zapisuje oczekujące zmiany do przeglądarek: kopia zapasowa → zapis → ponowny skan.
+#[tauri::command]
+async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>) -> CmdResult<WriteReport> {
+    let (db, root) = (paths.db.clone(), paths.backups.clone());
+    blocking(move || {
+        let (plan, changes) = build_plan(&db)?;
+        if plan.items.is_empty() {
+            anyhow::bail!("Brak zmian do zapisania.");
+        }
+        let running: Vec<String> = plan.items.iter().filter(|i| i.running).map(|i| i.browser_name.clone()).collect();
+        if !running.is_empty() {
+            let mut r = running;
+            r.dedup();
+            anyhow::bail!("RUNNING:{}", r.join(", "));
+        }
+        let profiles: Vec<_> = browsers::discover().into_iter().filter(|p| changes.contains_key(&p.key())).collect();
+        if profiles.is_empty() {
+            anyhow::bail!("Nie znalazłem na dysku żadnego z profili do zapisania – zeskanuj przeglądarki ponownie.");
+        }
+
+        // Kopia PRZED jakąkolwiek zmianą. Bez niej nie zapisujemy niczego.
+        let snapshot = backup::create(&root, &profiles, Reason::BeforeWrite)?;
+        let _ = app.emit("backups-changed", ());
+
+        let mut results = Vec::new();
+        for item in &plan.items {
+            let mut res = WriteResult {
+                key: item.key.clone(),
+                browser_name: item.browser_name.clone(),
+                profile_name: item.profile_name.clone(),
+                ok: false,
+                error: None,
+                removed: 0,
+                updated: 0,
+                skipped_urls: 0,
+            };
+            let backed_up = snapshot.entries.iter().any(|e| e.source_key == item.key);
+            let profile = profiles.iter().find(|p| p.key() == item.key);
+            let outcome = match (profile, backed_up) {
+                (None, _) => Err(anyhow::anyhow!("profil nie istnieje już na dysku")),
+                (_, false) => Err(anyhow::anyhow!("nie udało się zrobić kopii zapasowej tego profilu – pominięto")),
+                (Some(p), true) => match p.browser.engine {
+                    model::Engine::Chromium => writeback::write_chromium(&p.bookmarks_path, &changes[&item.key]),
+                    model::Engine::Gecko => writeback::write_gecko(&p.bookmarks_path, &changes[&item.key]),
+                },
+            };
+            match outcome {
+                Ok(a) => {
+                    res.ok = true;
+                    res.removed = a.removed;
+                    res.updated = a.updated;
+                    res.skipped_urls = a.skipped_urls;
+                }
+                Err(e) => res.error = Some(format!("{e:#}")),
+            }
+            results.push(res);
+        }
+
+        let all_ok = results.iter().all(|r| r.ok && r.skipped_urls == 0);
+        let lib = scan::scan_all(|_| {});
+        let mut conn = library::open(&db)?;
+        library::replace_all(&mut conn, &lib)?;
+        if all_ok {
+            library::mark_synced(&conn)?;
+        }
+        Ok(WriteReport { results, backup_id: snapshot.id, synced: all_ok, library: library::load(&conn)? })
+    })
+    .await
+}
+
 #[tauri::command]
 async fn list_backups(paths: tauri::State<'_, Paths>) -> CmdResult<Vec<Backup>> {
     let root = paths.backups.clone();
@@ -341,6 +493,8 @@ pub fn run() {
             get_link_checks,
             check_links,
             cancel_link_check,
+            sync_plan,
+            write_to_browsers,
             list_backups,
             create_backup,
             restore_backup,

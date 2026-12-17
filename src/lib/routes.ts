@@ -18,7 +18,7 @@ export const routes: Route[] = [
   { id: "deadlinks", label: "Martwe linki", icon: Link2Off, section: "Porządki", description: "Strony, które przestały działać lub się przeniosły" },
   { id: "organize", label: "Reorganizacja", icon: FolderTree, section: "Porządki", phase: 6, description: "Propozycje folderów pogrupowanych według tematu" },
   { id: "rename", label: "Nazwy", icon: PenLine, section: "Porządki", phase: 6, description: "Krótkie, czytelne nazwy mówiące, czym jest strona" },
-  { id: "sync", label: "Synchronizacja", icon: RefreshCcw, section: "Zapis", phase: 4, description: "Bezpieczny zapis zmian do przeglądarek, z kopią zapasową" },
+  { id: "sync", label: "Synchronizacja", icon: RefreshCcw, section: "Zapis", description: "Bezpieczny zapis zmian do przeglądarek, z kopią zapasową" },
   { id: "backups", label: "Kopie zapasowe", icon: ArchiveRestore, section: "Zapis", description: "Kopie zakładek robione przed każdą zmianą – przywrócisz je jednym kliknięciem" },
   { id: "settings", label: "Ustawienia", icon: Settings, description: "Wygląd, przeglądarki i aktualizacje" },
 ];
