@@ -13,7 +13,7 @@ export interface Route {
 
 export const routes: Route[] = [
   { id: "home", label: "Przegląd", icon: LayoutDashboard, description: "Stan Twoich zakładek w jednym miejscu" },
-  { id: "library", label: "Biblioteka", icon: BookMarked, phase: 1, description: "Wszystkie zakładki ze wszystkich przeglądarek, w jednym drzewie" },
+  { id: "library", label: "Biblioteka", icon: BookMarked, description: "Wszystkie zakładki ze wszystkich przeglądarek, w jednym drzewie" },
   { id: "duplicates", label: "Duplikaty", icon: Copy, section: "Porządki", phase: 2, description: "Te same strony zapisane wiele razy – scal je jednym kliknięciem" },
   { id: "deadlinks", label: "Martwe linki", icon: Link2Off, section: "Porządki", phase: 3, description: "Strony, które przestały działać lub się przeniosły" },
   { id: "organize", label: "Reorganizacja", icon: FolderTree, section: "Porządki", phase: 6, description: "Propozycje folderów pogrupowanych według tematu" },

@@ -5,11 +5,13 @@ import { Sidebar } from "./components/shell/Sidebar";
 import { TitleBar } from "./components/shell/TitleBar";
 import "./components/shell/shell.css";
 import { ToastProvider } from "./components/ui";
+import { LibraryProvider } from "./lib/library";
 import { pageVariants } from "./lib/motion";
 import { routeById, type RouteId } from "./lib/routes";
 import { ThemeProvider } from "./lib/theme";
 import { ComingSoon } from "./pages/ComingSoon";
 import { Dashboard } from "./pages/Dashboard";
+import { LibraryView } from "./pages/LibraryView";
 import { Settings } from "./pages/Settings";
 import "./pages/pages.css";
 
@@ -17,6 +19,7 @@ export default function App() {
   const [route, setRoute] = useState<RouteId>("home");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const r = routeById[route];
+  const full = route === "library";
 
   const navigate = useCallback((id: RouteId) => setRoute(id), []);
 
@@ -33,30 +36,33 @@ export default function App() {
       {/* "user" = szanuj systemowe „Efekty animacji” w Windows */}
       <MotionConfig reducedMotion="user">
         <ToastProvider>
-          <div className="app">
-            <TitleBar onSearch={() => setPaletteOpen(true)} />
-            <Sidebar current={route} onNavigate={navigate} />
-            <main className="content">
-              <div className="content__scroll">
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div key={route} className="page" variants={pageVariants} initial="initial" animate="animate" exit="exit">
-                    {route !== "home" && (
-                      <header className="page__header">
-                        <div>
-                          <h1 className="page__title">{r.label}</h1>
-                          <p className="page__subtitle">{r.description}</p>
-                        </div>
-                      </header>
-                    )}
-                    {route === "home" && <Dashboard onNavigate={navigate} />}
-                    {route === "settings" && <Settings />}
-                    {route !== "home" && route !== "settings" && <ComingSoon route={r} />}
-                  </motion.div>
-                </AnimatePresence>
-              </div>
-            </main>
-          </div>
-          <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={navigate} />
+          <LibraryProvider>
+            <div className="app">
+              <TitleBar onSearch={() => setPaletteOpen(true)} />
+              <Sidebar current={route} onNavigate={navigate} />
+              <main className="content">
+                <div className="content__scroll" style={full ? { overflow: "hidden" } : undefined}>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div key={route} className={`page ${full ? "page--full" : ""}`} variants={pageVariants} initial="initial" animate="animate" exit="exit">
+                      {route !== "home" && (
+                        <header className="page__header">
+                          <div>
+                            <h1 className="page__title">{r.label}</h1>
+                            <p className="page__subtitle">{r.description}</p>
+                          </div>
+                        </header>
+                      )}
+                      {route === "home" && <Dashboard onNavigate={navigate} />}
+                      {route === "library" && <LibraryView />}
+                      {route === "settings" && <Settings />}
+                      {r.phase && <ComingSoon route={r} />}
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+              </main>
+            </div>
+            <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={navigate} />
+          </LibraryProvider>
         </ToastProvider>
       </MotionConfig>
     </ThemeProvider>

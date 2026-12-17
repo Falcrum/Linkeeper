@@ -1,0 +1,14 @@
+{
+  "roots": {
+    "bookmark_bar": { "children": [], "id": "1", "name": "Bookmarks bar", "type": "folder" },
+    "other": { "children": [], "id": "2", "name": "Other", "type": "folder" },
+    "synced": { "children": [], "id": "3", "name": "Mobile", "type": "folder" },
+    "custom_root": {
+      "speedDial": { "children": [ { "id": "20", "name": "YouTube", "type": "url", "url": "https://youtube.com/" } ], "id": "4", "name": "Speed Dial", "type": "folder" },
+      "trash": { "children": [ { "id": "21", "name": "W koszu", "type": "url", "url": "https://deleted.example/" } ], "id": "5", "name": "Trash", "type": "folder" },
+      "unsorted": { "children": [], "id": "6", "name": "Unsorted", "type": "folder" },
+      "userRoot": { "children": [], "id": "7", "name": "My Folders", "type": "folder" }
+    }
+  },
+  "version": 1
+}

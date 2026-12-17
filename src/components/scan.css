@@ -1,0 +1,22 @@
+.scan-list { display: flex; flex-direction: column; gap: var(--sp-1); }
+.scan-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--bg-layer); }
+.scan-row--muted { color: var(--fg-2); }
+.scan-row--muted svg { width: 16px; height: 16px; }
+.scan-row__text { flex: 1; min-width: 0; }
+.scan-row__text .text-caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+.scan-status svg { width: 16px; height: 16px; }
+.scan-status--done { color: var(--success); }
+.scan-status--done .tabular { color: var(--fg); }
+.scan-status--error { color: var(--danger); }
+.scan-status--reading { color: var(--accent-text); }
+
+.tile {
+  width: 32px; height: 32px; flex: none; border-radius: var(--r-md);
+  display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 12px;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12);
+}
+.tile--sm { width: 24px; height: 24px; border-radius: 6px; font-size: 11px; }
+
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

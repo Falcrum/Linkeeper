@@ -1,0 +1,21 @@
+{
+  "checksum": "00000000000000000000000000000000",
+  "roots": {
+    "bookmark_bar": {
+      "children": [
+        {
+          "children": [
+            { "date_added": "13350000000000000", "guid": "a1", "id": "11", "name": "meteo.pl/meteogramy", "type": "url", "url": "https://www.meteo.pl/" },
+            { "date_added": "13350000000000000", "guid": "a2", "id": "12", "name": "RADAR POGODOWY | Ventusky", "type": "url", "url": "https://www.ventusky.com/?utm_source=x" }
+          ],
+          "date_added": "13350000000000000", "guid": "f1", "id": "10", "name": "POGODA", "type": "folder"
+        },
+        { "date_added": "13350000000000000", "guid": "a3", "id": "13", "name": "Ventusky", "type": "url", "url": "http://ventusky.com" }
+      ],
+      "date_added": "0", "guid": "r1", "id": "1", "name": "Bookmarks bar", "type": "folder"
+    },
+    "other": { "children": [], "date_added": "0", "guid": "r2", "id": "2", "name": "Other bookmarks", "type": "folder" },
+    "synced": { "children": [], "date_added": "0", "guid": "r3", "id": "3", "name": "Mobile bookmarks", "type": "folder" }
+  },
+  "version": 1
+}

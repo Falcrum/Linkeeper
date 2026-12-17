@@ -2,14 +2,17 @@ import { motion } from "motion/react";
 import { Badge } from "../ui";
 import { routes, type RouteId } from "../../lib/routes";
 import { spring } from "../../lib/motion";
-import { demoStats } from "../../lib/demo";
-
-const counts: Partial<Record<RouteId, { n: number; tone: "danger" | "warning" | "accent" }>> = {
-  duplicates: { n: demoStats.duplicates, tone: "warning" },
-  deadlinks: { n: demoStats.dead, tone: "danger" },
-};
+import { useLibrary } from "../../lib/library";
 
 export function Sidebar({ current, onNavigate }: { current: RouteId; onNavigate: (id: RouteId) => void }) {
+  const { library } = useLibrary();
+  const counts: Partial<Record<RouteId, { n: number; tone: "danger" | "warning" | "accent" | "neutral" }>> = library
+    ? {
+        library: { n: library.stats.bookmarks, tone: "neutral" },
+        duplicates: { n: library.stats.duplicates, tone: "warning" },
+      }
+    : {};
+
   let lastSection: string | undefined;
   const main = routes.filter((r) => r.id !== "settings");
   const settings = routes.find((r) => r.id === "settings")!;
@@ -19,13 +22,7 @@ export function Sidebar({ current, onNavigate }: { current: RouteId; onNavigate:
     const Icon = r.icon;
     const c = counts[r.id];
     return (
-      <button
-        key={r.id}
-        className="navitem"
-        aria-current={active ? "page" : undefined}
-        onClick={() => onNavigate(r.id)}
-        title={r.label}
-      >
+      <button key={r.id} className="navitem" aria-current={active ? "page" : undefined} onClick={() => onNavigate(r.id)} title={r.label}>
         {active && <motion.span layoutId="nav-pill" className="navitem__pill" transition={spring.snappy} />}
         <motion.span
           style={{ display: "flex" }}
@@ -35,7 +32,7 @@ export function Sidebar({ current, onNavigate }: { current: RouteId; onNavigate:
           <Icon />
         </motion.span>
         <span className="navitem__label">{r.label}</span>
-        {c && <Badge tone={c.tone}>{c.n}</Badge>}
+        {c && c.n > 0 && <Badge tone={c.tone}>{c.n.toLocaleString("pl-PL")}</Badge>}
       </button>
     );
   };

@@ -34,11 +34,18 @@ src-tauri/       rdzeń w Rust, konfiguracja okna i instalatora
 | Faza | Zakres | Status |
 |---|---|---|
 | 0 | Szkielet, design system, okno z Mica, CI | ✅ |
-| 1 | Odczyt przeglądarek i biblioteka główna | ⏳ |
-| 2 | Duplikaty | |
+| 1 | Odczyt przeglądarek i biblioteka główna | ✅ (wymaga weryfikacji na Windows) |
+| 2 | Duplikaty | ⏳ |
 | 3 | Martwe linki | |
 | 4 | Zapis do przeglądarek + backupy | |
 | 5 | Instalator, autoupdate, podpis kodu | |
 | 6 | Reorganizacja folderów i krótkie nazwy | |
 | 7 | Rozszerzenie przeglądarki (zgodność z Sync) | |
 | 8 | Szlif | |
+
+## Obsługiwane przeglądarki
+**Chromium:** Chrome (także Beta i Canary), Edge, Opera, Opera GX, Brave, Vivaldi, Yandex, Chromium
+**Gecko:** Firefox, Zen, LibreWolf, Waterfox, Floorp
+
+Wszystkie profile każdej przeglądarki są wykrywane automatycznie (`Local State` / `profiles.ini`).
+Skan tylko czyta – Firefox jest czytany z kopii `places.sqlite`, więc może być w tym czasie otwarty.

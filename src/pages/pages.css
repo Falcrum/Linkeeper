@@ -29,7 +29,7 @@
 
 .browser-row { display: grid; grid-template-columns: 32px 1fr auto; gap: var(--sp-3); align-items: center; padding: var(--sp-2) 0; }
 .browser-row + .browser-row { border-top: 1px solid var(--stroke); }
-.browser-dot { width: 32px; height: 32px; border-radius: var(--r-md); display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; }
+
 .browser-meta { font-size: var(--text-caption); color: var(--fg-3); }
 .browser-count { text-align: right; font-weight: 600; }
 .browser-row .progress { margin-top: 6px; }

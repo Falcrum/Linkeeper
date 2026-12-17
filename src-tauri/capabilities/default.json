@@ -11,6 +11,7 @@
     "core:window:allow-close",
     "core:window:allow-show",
     "core:window:allow-start-dragging",
-    "core:window:allow-set-theme"
+    "core:window:allow-set-theme",
+    "opener:allow-open-url"
   ]
 }
