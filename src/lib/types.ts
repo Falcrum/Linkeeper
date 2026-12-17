@@ -83,7 +83,9 @@ export interface RestoreResult {
   safetyBackupId: string | null;
 }
 
-export type Op = { type: "remove"; ids: string[] };
+export type Op =
+  | { type: "remove"; ids: string[] }
+  | { type: "setUrl"; changes: { id: string; url: string }[] };
 
 export interface OpRecord {
   seq: number;
@@ -91,4 +93,22 @@ export interface OpRecord {
   op: Op;
   createdAt: number;
   undone: boolean;
+}
+
+export type LinkStatus = "ok" | "redirect" | "dead" | "unsure" | "blocked" | "skipped";
+
+export interface CheckResult {
+  urlKey: string;
+  url: string;
+  status: LinkStatus;
+  code: number | null;
+  finalUrl: string | null;
+  reason: string;
+  checkedAt: number;
+}
+
+export interface LinkProgress {
+  done: number;
+  total: number;
+  result: CheckResult;
 }

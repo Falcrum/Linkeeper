@@ -3,13 +3,16 @@ import { Badge } from "../ui";
 import { routes, type RouteId } from "../../lib/routes";
 import { spring } from "../../lib/motion";
 import { useLibrary } from "../../lib/library";
+import { useLinkCheck } from "../../lib/linkcheck";
 
 export function Sidebar({ current, onNavigate }: { current: RouteId; onNavigate: (id: RouteId) => void }) {
   const { library } = useLibrary();
+  const { counts: links } = useLinkCheck();
   const counts: Partial<Record<RouteId, { n: number; tone: "danger" | "warning" | "accent" | "neutral" }>> = library
     ? {
         library: { n: library.stats.bookmarks, tone: "neutral" },
         duplicates: { n: library.stats.redundant, tone: "warning" },
+        deadlinks: { n: links.dead, tone: "danger" },
       }
     : {};
 

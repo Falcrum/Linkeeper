@@ -36,7 +36,7 @@ src-tauri/       rdzeń w Rust, konfiguracja okna i instalatora
 | 0 | Szkielet, design system, okno z Mica, CI | ✅ |
 | 1 | Odczyt przeglądarek i biblioteka główna | ✅ (wymaga weryfikacji na Windows) |
 | 2 | Duplikaty, scalanie, historia zmian z cofaniem (Ctrl+Z) | ✅ |
-| 3 | Martwe linki | |
+| 3 | Martwe linki: sprawdzanie, usuwanie, aktualizacja przeniesionych adresów | ✅ |
 | 4 | Zapis do przeglądarek (backupy ✅) | ⏳ |
 | 5 | Instalator, autoupdate, podpis kodu | |
 | 6 | Reorganizacja folderów i krótkie nazwy (silnik AI ✅: API Claude + most przez Claude/ChatGPT/Gemini/Grok) | ⏳ |

@@ -14,6 +14,8 @@ import { Dashboard } from "./pages/Dashboard";
 import { LibraryView } from "./pages/LibraryView";
 import { Backups } from "./pages/Backups";
 import { Duplicates } from "./pages/Duplicates";
+import { DeadLinks } from "./pages/DeadLinks";
+import { LinkCheckProvider } from "./lib/linkcheck";
 import { ChangesBar } from "./components/shell/ChangesBar";
 import "./pages/duplicates.css";
 import { Settings } from "./pages/Settings";
@@ -41,6 +43,7 @@ export default function App() {
       <MotionConfig reducedMotion="user">
         <ToastProvider>
           <LibraryProvider>
+          <LinkCheckProvider>
             <div className="app">
               <TitleBar onSearch={() => setPaletteOpen(true)} />
               <Sidebar current={route} onNavigate={navigate} />
@@ -61,6 +64,7 @@ export default function App() {
                       {route === "settings" && <Settings />}
                       {route === "backups" && <Backups />}
                       {route === "duplicates" && <Duplicates />}
+                      {route === "deadlinks" && <DeadLinks />}
                       {r.phase && <ComingSoon route={r} />}
                     </motion.div>
                   </AnimatePresence>
@@ -69,6 +73,7 @@ export default function App() {
               </main>
             </div>
             <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={navigate} />
+          </LinkCheckProvider>
           </LibraryProvider>
         </ToastProvider>
       </MotionConfig>

@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { demoLibrary } from "./demo";
-import { applyRemovals, countRedundant } from "./duplicates";
+import { countRedundant } from "./duplicates";
+import { applyOps } from "./ops";
 import { isTauri } from "./tauri";
 import type { BNode, Library, Op, OpRecord, ScanProgress } from "./types";
 
@@ -62,8 +63,8 @@ let demoSeq = 0;
 
 function demoAssemble(): Library {
   const base = demoBase!;
-  const removed = new Set(demoOps.filter((o) => !o.undone).flatMap((o) => o.op.ids));
-  const nodes = applyRemovals(base.nodes, removed);
+
+  const nodes = applyOps(base.nodes, demoOps);
   const urls = nodes.filter((n) => n.kind === "url");
   const keys = urls.filter((n) => n.urlKey).map((n) => n.urlKey);
   const unique = new Set(keys).size;
