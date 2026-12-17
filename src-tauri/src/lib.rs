@@ -1,3 +1,4 @@
+mod ai;
 mod backup;
 mod browsers;
 mod library;
@@ -119,6 +120,31 @@ async fn redo(paths: tauri::State<'_, Paths>) -> CmdResult<Library> {
 }
 
 #[tauri::command]
+async fn ai_key_status() -> CmdResult<ai::KeyStatus> {
+    blocking(ai::status).await
+}
+
+#[tauri::command]
+async fn ai_set_key(key: String) -> CmdResult<ai::KeyStatus> {
+    blocking(move || {
+        ai::set_key(&key)?;
+        ai::status()
+    })
+    .await
+}
+
+#[tauri::command]
+async fn ai_clear_key() -> CmdResult<()> {
+    blocking(ai::clear_key).await
+}
+
+/// Jedno zapytanie do Claude ze ustrukturyzowaną odpowiedzią (JSON wg schematu).
+#[tauri::command]
+async fn ai_complete(request: ai::CompleteRequest) -> CmdResult<ai::CompleteResponse> {
+    ai::complete(request).await.map_err(err)
+}
+
+#[tauri::command]
 async fn list_backups(paths: tauri::State<'_, Paths>) -> CmdResult<Vec<Backup>> {
     let root = paths.backups.clone();
     blocking(move || backup::list(&root)).await
@@ -216,6 +242,10 @@ pub fn run() {
             apply_op,
             undo,
             redo,
+            ai_key_status,
+            ai_set_key,
+            ai_clear_key,
+            ai_complete,
             list_backups,
             create_backup,
             restore_backup,
