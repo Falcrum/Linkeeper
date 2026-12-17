@@ -9,7 +9,7 @@ use anyhow::Result;
 use rusqlite::{params, Connection};
 use std::path::Path;
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 pub fn open(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
@@ -81,6 +81,9 @@ fn migrate(conn: &Connection) -> Result<()> {
     }
     if v < 4 {
         conn.execute_batch("ALTER TABLE ops ADD COLUMN synced INTEGER NOT NULL DEFAULT 0;")?;
+    }
+    if v < 5 {
+        crate::bridge::migrate(conn)?;
     }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())

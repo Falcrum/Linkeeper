@@ -129,6 +129,10 @@ export interface PlanItem {
   newFolders: number;
   running: boolean;
   found: boolean;
+  /** W tym profilu działa Linkeeper Connector. */
+  extension: boolean;
+  /** Zmiany czekają już na rozszerzenie. */
+  queued: boolean;
 }
 
 export interface SyncPlan {
@@ -148,6 +152,26 @@ export interface WriteResult {
   moved: number;
   foldersCreated: number;
   skippedUrls: number;
+  /** Przekazane rozszerzeniu – zostanie zastosowane w ciągu ok. 30 s. */
+  queued: boolean;
+}
+
+export interface ExtJob {
+  id: number;
+  sourceKey: string;
+  actions: number;
+  status: "pending" | "done" | "failed" | "superseded";
+  createdAt: number;
+  finishedAt: number | null;
+  applied: number | null;
+  errors: string[];
+}
+
+export interface ExtensionInfo {
+  extensionId: string;
+  folder: string;
+  profiles: { sourceKey: string; lastSeen: number }[];
+  jobs: ExtJob[];
 }
 
 export interface WriteReport {

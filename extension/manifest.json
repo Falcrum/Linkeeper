@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Linkeeper Connector",
+  "short_name": "Linkeeper",
+  "version": "1.0.0",
+  "description": "Lets the Linkeeper desktop app save your cleaned-up bookmarks without closing the browser, in a way that browser sync understands.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo3+BoWkkFgGdNS/hyiGufDv5hu3VGynpi91x4g2QXmPQeu4vfvGGmWl7v3W8l94d6R7hIUprck0vVhdVHcUuOjhWljoHyHniC/PTPFpxiYxYKplDwSI9vueTyvNsKClHu/W2XHgftKeQLM6h01uO3BOTU0GMlkGolbJhZZU2cKsKJHb4W7E+EDv7wMjoDeLy5btP8r1YshQBmHwBVLVPktUUXfIO0JdM8vVkUfkmPq3hatgMGcG+PxDRe5376QuSCKWYIsZtRHFvqtygmp6Id5FGDiJyuI192gr/spL3H/j6VTQQg82XIb2ifjqv3e9i77yL8C4zK1ztXuWI/jY4XwIDAQAB",
+  "permissions": ["bookmarks", "nativeMessaging", "alarms", "storage"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Linkeeper" },
+  "icons": { "32": "icon32.png", "128": "icon128.png" }
+}

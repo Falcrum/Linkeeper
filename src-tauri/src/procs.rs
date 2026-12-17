@@ -11,14 +11,14 @@ fn is_running(exe: &str) -> bool {
 }
 
 #[cfg(windows)]
-fn run_hidden(program: &str, args: &[&str]) {
+pub(crate) fn run_hidden(program: &str, args: &[&str]) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let _ = std::process::Command::new(program).args(args).creation_flags(CREATE_NO_WINDOW).output();
 }
 
 #[cfg(not(windows))]
-fn run_hidden(_program: &str, _args: &[&str]) {}
+pub(crate) fn run_hidden(_program: &str, _args: &[&str]) {}
 
 fn taskkill(exe: &str, force: bool) {
     let mut args = vec!["/IM", exe, "/T"];

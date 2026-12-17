@@ -60,12 +60,16 @@
           "Polish",
           "English"
         ],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerHooks": "./windows/hooks.nsh"
       }
     },
     "createUpdaterArtifacts": true,
     "copyright": "Copyright © 2026 Kamil Falenta",
-    "license": "PolyForm-Noncommercial-1.0.0"
+    "license": "PolyForm-Noncommercial-1.0.0",
+    "resources": {
+      "../extension/*": "extension/"
+    }
   },
   "plugins": {
     "updater": {

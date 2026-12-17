@@ -1,5 +1,6 @@
 mod ai;
 mod backup;
+mod bridge;
 mod browsers;
 mod library;
 mod linkcheck;
@@ -296,6 +297,10 @@ struct PlanItem {
     running: bool,
     /// Profil nadal istnieje na dysku.
     found: bool,
+    /// W tym profilu działa rozszerzenie – można zapisać bez zamykania przeglądarki.
+    extension: bool,
+    /// Zmiany dla tego profilu czekają już na rozszerzenie.
+    queued: bool,
 }
 
 #[derive(Serialize)]
@@ -309,8 +314,15 @@ fn build_plan(db: &std::path::Path) -> anyhow::Result<(SyncPlan, std::collection
     let conn = library::open(db)?;
     let (sources, base) = library::load_scan(&conn)?;
     let ops = library::load_ops(&conn)?;
-    let pending_ops = ops.iter().filter(|o| !o.undone && !o.synced).count();
+    let mut pending_ops = ops.iter().filter(|o| !o.undone && !o.synced).count();
     let changes = writeback::diff(&base, &ops);
+    // Wszystko, co czekało, jest już w przeglądarkach (np. zapisało je rozszerzenie) – porządkujemy historię.
+    if changes.is_empty() && pending_ops > 0 {
+        library::mark_synced(&conn)?;
+        pending_ops = 0;
+    }
+    let seen = bridge::seen_sources(&conn)?;
+    let queued = bridge::pending_sources(&conn)?;
     let profiles = browsers::discover();
     let defs: Vec<(&str, &str)> = browsers::BROWSERS.iter().map(|d| (d.id, d.exe)).collect();
     let running = backup::running(&defs);
@@ -331,6 +343,8 @@ fn build_plan(db: &std::path::Path) -> anyhow::Result<(SyncPlan, std::collection
                 new_folders: c.new_folders.len(),
                 running: running.iter().any(|r| r == &s.browser),
                 found: profiles.iter().any(|p| &p.key() == key),
+                extension: seen.contains_key(key) && bridge::supports(s.engine),
+                queued: queued.contains(key),
             })
         })
         .collect();
@@ -358,6 +372,8 @@ struct WriteResult {
     moved: usize,
     folders_created: usize,
     skipped_urls: usize,
+    /// Przekazane rozszerzeniu – zostanie zastosowane w ciągu ok. 30 s.
+    queued: bool,
 }
 
 #[derive(Serialize)]
@@ -372,14 +388,16 @@ struct WriteReport {
 
 /// Zapisuje oczekujące zmiany do przeglądarek: kopia zapasowa → zapis → ponowny skan.
 #[tauri::command]
-async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>) -> CmdResult<WriteReport> {
+async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>, via_extension: Option<Vec<String>>) -> CmdResult<WriteReport> {
     let (db, root) = (paths.db.clone(), paths.backups.clone());
+    let via: std::collections::HashSet<String> = via_extension.unwrap_or_default().into_iter().collect();
     blocking(move || {
         let (plan, changes) = build_plan(&db)?;
         if plan.items.is_empty() {
             anyhow::bail!("Brak zmian do zapisania.");
         }
-        let running: Vec<String> = plan.items.iter().filter(|i| i.running).map(|i| i.browser_name.clone()).collect();
+        let via_ext = |i: &PlanItem| i.extension && via.contains(&i.key);
+        let running: Vec<String> = plan.items.iter().filter(|i| i.running && !via_ext(i)).map(|i| i.browser_name.clone()).collect();
         if !running.is_empty() {
             let mut r = running;
             r.dedup();
@@ -408,12 +426,30 @@ async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>
                 moved: 0,
                 folders_created: 0,
                 skipped_urls: 0,
+                queued: false,
             };
             let backed_up = snapshot.entries.iter().any(|e| e.source_key == item.key);
             let profile = profiles.iter().find(|p| p.key() == item.key);
             let outcome = match (profile, backed_up) {
                 (None, _) => Err(anyhow::anyhow!("profil nie istnieje już na dysku")),
                 (_, false) => Err(anyhow::anyhow!("nie udało się zrobić kopii zapasowej tego profilu – pominięto")),
+                (Some(p), true) if via_ext(item) => {
+                    // Przez rozszerzenie: odkładamy zmiany do kolejki, przeglądarka może zostać otwarta.
+                    let c = &changes[&item.key];
+                    let enqueued = std::fs::read_to_string(&p.bookmarks_path)
+                        .map_err(anyhow::Error::from)
+                        .and_then(|text| bridge::chromium_ids(&text))
+                        .and_then(|ids| bridge::enqueue(&library::open(&db)?, &item.key, bridge::actions(c, &ids)));
+                    res.queued = enqueued.is_ok();
+                    enqueued.map(|_| writeback::Applied {
+                        removed: c.removed_urls,
+                        updated: c.set_url.len(),
+                        renamed: c.set_title.len(),
+                        moved: c.moves.len(),
+                        folders_created: c.new_folders.len(),
+                        skipped_urls: 0,
+                    })
+                }
                 (Some(p), true) => match p.browser.engine {
                     model::Engine::Chromium => writeback::write_chromium(&p.bookmarks_path, &changes[&item.key]),
                     model::Engine::Gecko => writeback::write_gecko(&p.bookmarks_path, &changes[&item.key]),
@@ -434,7 +470,9 @@ async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>
             results.push(res);
         }
 
-        let all_ok = results.iter().all(|r| r.ok && r.skipped_urls == 0);
+        // Zmiany w kolejce rozszerzenia nie są jeszcze w przeglądarce – historia zostaje „do zapisu”,
+        // a po ich zastosowaniu `build_plan` sam ją uporządkuje.
+        let all_ok = results.iter().all(|r| r.ok && r.skipped_urls == 0 && !r.queued);
         let lib = scan::scan_all(|_| {});
         let mut conn = library::open(&db)?;
         library::replace_all(&mut conn, &lib)?;
@@ -528,8 +566,50 @@ fn open_backup_folder(id: Option<String>, paths: tauri::State<'_, Paths>) -> Cmd
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExtensionProfile {
+    source_key: String,
+    last_seen: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExtensionInfo {
+    extension_id: &'static str,
+    folder: String,
+    profiles: Vec<ExtensionProfile>,
+    jobs: Vec<bridge::Job>,
+}
+
+/// Stan rozszerzenia: gdzie leży, w których profilach działa, co czeka w kolejce.
+#[tauri::command]
+async fn extension_info(app: tauri::AppHandle, paths: tauri::State<'_, Paths>) -> CmdResult<ExtensionInfo> {
+    let db = paths.db.clone();
+    let folder = app.path().resource_dir().map_err(err)?.join("extension");
+    blocking(move || {
+        let conn = library::open(&db)?;
+        let mut profiles: Vec<ExtensionProfile> = bridge::seen_sources(&conn)?.into_iter().map(|(source_key, last_seen)| ExtensionProfile { source_key, last_seen }).collect();
+        profiles.sort_by(|a, b| a.source_key.cmp(&b.source_key));
+        Ok(ExtensionInfo { extension_id: bridge::EXTENSION_ID, folder: folder.to_string_lossy().trim_start_matches(r"\\?\").to_string(), profiles, jobs: bridge::jobs(&conn, 20)? })
+    })
+    .await
+}
+
+#[tauri::command]
+fn open_extension_folder(app: tauri::AppHandle) -> CmdResult<()> {
+    let dir = app.path().resource_dir().map_err(err)?.join("extension");
+    std::process::Command::new("explorer").arg(dir).spawn().map_err(err)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Przeglądarka uruchomiła nas jako host rozszerzenia – bez okna, rozmowa przez stdin/stdout.
+    if bridge::is_host_invocation() {
+        bridge::run_host();
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
@@ -537,6 +617,10 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             app.manage(Paths { db: dir.join("library.db"), backups: dir.join("backups") });
+            // Rejestracja hosta rozszerzenia (HKCU, bez uprawnień administratora) – w tle.
+            std::thread::spawn(move || {
+                let _ = bridge::register(&dir);
+            });
             app.manage(LinkCheckState::default());
             Ok(())
         })
@@ -562,7 +646,9 @@ pub fn run() {
             create_backup,
             restore_backup,
             delete_backup,
-            open_backup_folder
+            open_backup_folder,
+            extension_info,
+            open_extension_folder
         ])
         .run(tauri::generate_context!())
         .expect("błąd podczas uruchamiania aplikacji");

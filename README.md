@@ -14,6 +14,7 @@ Linkeeper is a free Windows app that gathers the bookmarks from all the browsers
 - **Short, clear names** – suggests a short name for each bookmark that says what the site actually is, in plain style (`Ventusky`) or with a topic (`WEATHER RADAR | Ventusky`).
 - **Folders by topic** – proposes a tidy folder structure based on what your pages are about. You can rename or skip any folder before applying it.
 - **Writes back to all browsers** – your cleaned-up library goes back to every browser. Linkeeper closes the browsers for you while it saves and reopens them afterwards.
+- **Optional browser extension** – with the Linkeeper Connector installed in Chrome, Edge, Opera, Brave or Vivaldi, changes are saved while the browser stays open, in a way browser account sync understands. Set it up in **Settings → Browser extension**.
 - **Undo and backups** – every change can be undone (Ctrl+Z) until you save, and a backup of each browser is made automatically before anything is written. Restoring takes one click.
 
 ## AI features
@@ -37,7 +38,7 @@ To uninstall, use **Windows Settings → Apps → Installed apps → Linkeeper**
 ## Good to know
 
 - Scanning only reads your bookmarks; it never changes them.
-- If you use browser sync (Chrome, Edge or Opera account sync), the sync server may bring removed bookmarks back. Firefox Sync applies the changes to your other devices too.
+- If you use account sync in Chrome, Edge or Opera, install the Linkeeper Connector extension – without it the sync server may bring removed bookmarks back. Firefox Sync understands Linkeeper's changes and applies them to your other devices.
 - Requires Windows 10 or 11 (64-bit).
 
 ## Feedback

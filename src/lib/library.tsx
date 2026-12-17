@@ -5,6 +5,7 @@ import { demoLibrary } from "./demo";
 import { countRedundant } from "./duplicates";
 import { applyOps, NEW_PREFIX } from "./ops";
 import { demoRunning } from "./procs";
+import { demoExtension, demoQueue } from "./extension";
 import { isTauri } from "./tauri";
 import type { BNode, Library, Op, OpRecord, PlanItem, ScanProgress, SyncPlan, WriteReport } from "./types";
 
@@ -31,7 +32,7 @@ interface LibraryCtx {
   redo: () => Promise<string | null>;
   syncPlan: () => Promise<SyncPlan>;
   /** Zapisuje oczekujące zmiany do przeglądarek (kopia → zapis → ponowny skan). */
-  writeToBrowsers: () => Promise<WriteReport>;
+  writeToBrowsers: (viaExtension?: string[]) => Promise<WriteReport>;
 }
 
 const Ctx = createContext<LibraryCtx | null>(null);
@@ -92,7 +93,7 @@ function demoPlan(): SyncPlan {
     let it = per.get(key);
     if (!it) {
       const s = demoBase!.sources.find((x) => x.key === key)!;
-      it = { key, browser: s.browser, browserName: s.browserName, profileName: s.profileName, removedUrls: 0, removedFolders: 0, updatedUrls: 0, renamed: 0, moved: 0, newFolders: 0, running: demoRunning.has(s.browser), found: true };
+      it = { key, browser: s.browser, browserName: s.browserName, profileName: s.profileName, removedUrls: 0, removedFolders: 0, updatedUrls: 0, renamed: 0, moved: 0, newFolders: 0, running: demoRunning.has(s.browser), found: true, extension: demoExtension.has(s.browser), queued: false };
       per.set(key, it);
     }
     return it;
@@ -224,23 +225,24 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     return demoPlan();
   }, []);
 
-  const writeToBrowsers = useCallback(async (): Promise<WriteReport> => {
+  const writeToBrowsers = useCallback(async (viaExtension: string[] = []): Promise<WriteReport> => {
     if (isTauri) {
-      const report = await invoke<WriteReport>("write_to_browsers");
+      const report = await invoke<WriteReport>("write_to_browsers", { viaExtension });
       setLibrary(report.library);
       return report;
     }
     const plan = demoPlan();
     if (!demoBase || !plan.items.length) throw "Brak zmian do zapisania.";
     await sleep(1400);
+    plan.items.filter((i) => viaExtension.includes(i.key) && i.extension).forEach((i) => demoQueue(i.key, i.removedUrls + i.renamed + i.moved + i.updatedUrls + i.newFolders));
     demoBase = { ...demoBase, nodes: applyOps(demoBase.nodes, demoOps) };
     demoOps = demoOps.map((o) => (!o.undone && !o.synced ? { ...o, synced: true } : o));
     const lib = demoAssemble();
     setLibrary(lib);
     return {
-      results: plan.items.map((i) => ({ key: i.key, browserName: i.browserName, profileName: i.profileName, ok: true, error: null, removed: i.removedUrls, updated: i.updatedUrls, renamed: i.renamed, moved: i.moved, foldersCreated: i.newFolders, skippedUrls: 0 })),
+      results: plan.items.map((i) => ({ key: i.key, browserName: i.browserName, profileName: i.profileName, ok: true, error: null, removed: i.removedUrls, updated: i.updatedUrls, renamed: i.renamed, moved: i.moved, foldersCreated: i.newFolders, skippedUrls: 0, queued: viaExtension.includes(i.key) && i.extension })),
       backupId: `${Date.now()}-before-write`,
-      synced: true,
+      synced: !plan.items.some((i) => viaExtension.includes(i.key) && i.extension),
       library: lib,
     };
   }, []);

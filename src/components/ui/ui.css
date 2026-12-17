@@ -162,3 +162,4 @@
 .callout--danger svg { color: var(--danger); }
 .callout--info svg { color: var(--accent-text); }
 .callout b { color: var(--fg); }
+.link { background: none; border: 0; padding: 0; color: var(--accent-text); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }

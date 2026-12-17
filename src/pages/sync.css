@@ -32,3 +32,4 @@
 .sync-result { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--bg-layer-alt); }
 .sync-result__text { flex: 1; min-width: 0; }
 .sync-done__actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-6); }
+.sync-ext-toggle { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--accent-soft); }

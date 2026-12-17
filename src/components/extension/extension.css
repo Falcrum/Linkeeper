@@ -1,0 +1,15 @@
+.ext-profiles { display: flex; flex-direction: column; gap: 6px; padding: 0 var(--sp-4) var(--sp-3) calc(var(--sp-4) + 34px); }
+.ext-profile { display: flex; align-items: center; gap: var(--sp-2); font-size: 13px; }
+.ext-profile .text-caption { margin-left: auto; }
+.tile--sm { width: 20px; height: 20px; font-size: 10px; border-radius: 6px; }
+.ext-howto-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: var(--sp-3) var(--sp-4); background: none; border: 0; border-top: 1px solid var(--stroke); color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.ext-howto-toggle svg { width: 16px; height: 16px; }
+.ext-howto { overflow: hidden; padding: 0 var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.ext-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.ext-steps li::marker { color: var(--fg-2); font-weight: 600; }
+.ext-code { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 2px 4px 2px 8px; border-radius: var(--r-sm); background: var(--bg-layer-alt); border: 1px solid var(--stroke); }
+.ext-code code { font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; }
+.ext-copy { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 6px; background: none; color: var(--fg-2); cursor: pointer; }
+.ext-copy:hover { background: var(--bg-layer); color: var(--fg); }
+.ext-copy svg { width: 14px; height: 14px; }
+.ext-folder { display: flex; align-items: center; gap: 6px; margin-top: 6px; }

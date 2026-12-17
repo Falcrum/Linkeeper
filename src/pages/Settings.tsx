@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Card, Segmented } from "../components/ui";
 import { UpdateSettings } from "../components/update/UpdateSettings";
 import { AiSettings } from "../components/ai/AiSettings";
+import { ExtensionSettings } from "../components/extension/ExtensionSettings";
 import { getAppInfo, type AppInfo } from "../lib/tauri";
 import { useTheme, type ThemePref } from "../lib/theme";
 
@@ -35,6 +36,8 @@ export function Settings() {
       </Card>
 
       <AiSettings />
+
+      <ExtensionSettings />
 
       <div className="settings-label">Informacje</div>
       <Card>

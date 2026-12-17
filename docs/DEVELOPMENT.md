@@ -22,6 +22,7 @@ npm run tauri build    # NSIS installer in src-tauri/target/release/bundle/nsis
 ```
 src/            React UI (pages, components, design tokens)
 src-tauri/src/  Rust core: browser readers/writers, library, backups, link checker, AI client
+extension/      Linkeeper Connector (Chromium MV3); talks to the app over native messaging (bridge.rs)
 ```
 
 ## Releasing
