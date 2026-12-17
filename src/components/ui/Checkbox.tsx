@@ -1,10 +1,19 @@
+import { useRef } from "react";
 import { motion } from "motion/react";
 import { spring } from "../../lib/motion";
 
-export function Checkbox({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
+/** `onChange` dostaje też informację, czy przy kliknięciu był wciśnięty Shift (zaznaczanie zakresu). */
+export function Checkbox({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean, shift: boolean) => void; children: React.ReactNode }) {
+  const shift = useRef(false);
   return (
-    <label className="checkbox">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    <label className="checkbox" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}>
+      <input
+        type="checkbox"
+        checked={checked}
+        onClick={(e) => { shift.current = e.shiftKey; }}
+        onKeyDown={(e) => { shift.current = e.shiftKey; }}
+        onChange={(e) => { onChange(e.target.checked, shift.current); shift.current = false; }}
+      />
       <span className={`checkbox__box ${checked ? "checkbox__box--on" : ""}`} aria-hidden>
         <svg viewBox="0 0 16 16">
           <motion.path

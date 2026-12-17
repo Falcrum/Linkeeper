@@ -1,12 +1,13 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { motion } from "motion/react";
 import { ArrowRight, PenLine, Search } from "lucide-react";
-import { useDeferredValue, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { AnalyzeCard } from "../components/ai/AnalyzeCard";
 import { Button, Checkbox, Segmented, useToast } from "../components/ui";
 import { domainHue, domainOf } from "../lib/browsers";
 import { useLibrary } from "../lib/library";
 import { spring } from "../lib/motion";
+import { useRangeSelect } from "../lib/rangeSelect";
 import type { RouteId } from "../lib/routes";
 import { styledName, useSuggestions } from "../lib/suggestions";
 import "./ai-pages.css";
@@ -64,6 +65,14 @@ export function Rename({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
   }, [s.unique, s.proposals, s.copies, edits, style, q]);
 
   const selected = rows.filter((r) => !off.has(r.key) && r.proposed.trim());
+  const order = useMemo(() => rows.map((r) => r.key), [rows]);
+  const setMany = useCallback((keys: string[], on: boolean) =>
+    setOff((prev) => {
+      const n = new Set(prev);
+      for (const k of keys) if (on) n.delete(k); else n.add(k);
+      return n;
+    }), []);
+  const toggleRow = useRangeSelect(order, setMany);
 
   const applyNames = async () => {
     const changes = selected.flatMap((r) =>
@@ -119,14 +128,7 @@ export function Rename({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
                     <div key={r.key} className={`rn-row ${isOff ? "rn-row--off" : ""}`} style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${vi.start}px)` }}>
                       <Checkbox
                         checked={!isOff}
-                        onChange={(on) =>
-                          setOff((prev) => {
-                            const n = new Set(prev);
-                            if (on) n.delete(r.key);
-                            else n.add(r.key);
-                            return n;
-                          })
-                        }
+                        onChange={(on, shift) => toggleRow(r.key, on, shift)}
                       >
                         {""}
                       </Checkbox>

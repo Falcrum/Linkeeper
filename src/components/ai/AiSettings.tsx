@@ -75,7 +75,7 @@ export function AiSettings() {
                   <div className="settings-row__title">Twoja aplikacja AI</div>
                   <div className="settings-row__desc">
                     Działa na Twojej obecnej subskrypcji, bez klucza. Linkeeper przygotuje polecenie, Ty wklejasz je do czatu, a odpowiedź z powrotem.
-                    Duże biblioteki dzielę na porcje po 80 zakładek.
+                    Duże biblioteki najwygodniej przekazać jednym plikiem: zapisujesz go, dodajesz w czacie, a plik z odpowiedzią wczytujesz z powrotem.
                   </div>
                 </div>
                 <div className="ai-apps" role="radiogroup" aria-label="Aplikacja AI">

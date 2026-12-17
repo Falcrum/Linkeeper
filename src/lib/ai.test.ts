@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bridgePrompt, chunk, parseSuggestions, ParseError } from "./ai";
+import { bridgeFile, bridgePrompt, chunk, parseSuggestions, ParseError } from "./ai";
 import type { BNode } from "./types";
 
 const mk = (i: number, title: string, url: string): BNode => ({
@@ -43,5 +43,24 @@ describe("bridgePrompt", () => {
 
   it("chunks", () => {
     expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+  });
+});
+
+describe("most przez jeden plik", () => {
+  it("plik ma polecenie i wszystkie zakładki z numerami, a 'only' ogranicza do brakujących", () => {
+    const md = bridgeFile(nodes);
+    expect(md).toContain("1 | RADAR POGODOWY | Ventusky | https://www.ventusky.com/");
+    expect(md).toContain("2 | Allegro | https://allegro.pl/moje-allegro");
+    expect(md).toContain("wszystkie 2 zakładek");
+    const part = bridgeFile(nodes, new Set([2]));
+    expect(part).not.toContain("ventusky");
+    expect(part).toContain("2 | Allegro");
+  });
+
+  it("czyta odpowiedź w liniach, także z blokiem kodu i nazwą zawierającą „|”", () => {
+    const answer = "Oto plik:\n```\n1 | Ventusky | Pogoda/Radary\n2 | Allegro | konto | Zakupy\n```\nGotowe.";
+    const r = parseSuggestions(answer, nodes);
+    expect(r.missing).toBe(0);
+    expect(r.suggestions.map((s) => [s.name, s.category])).toEqual([["Ventusky", "Pogoda/Radary"], ["Allegro | konto", "Zakupy"]]);
   });
 });

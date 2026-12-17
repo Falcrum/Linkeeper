@@ -31,3 +31,24 @@ export async function openExternal(url: string) {
     window.open(url, "_blank", "noopener");
   }
 }
+
+/** Zapisuje plik tekstowy w folderze Pobrane i zwraca jego ścieżkę (w podglądzie – zwykłe pobieranie). */
+export async function saveTextFile(name: string, content: string): Promise<string> {
+  if (isTauri) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<string>("save_text_file", { name, content });
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([content], { type: "text/markdown;charset=utf-8" }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return `Pobrane\\${name}`;
+}
+
+/** Pokazuje plik w Eksploratorze. */
+export async function revealFile(path: string) {
+  if (!isTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("reveal_file", { path });
+}

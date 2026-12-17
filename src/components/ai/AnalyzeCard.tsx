@@ -16,7 +16,7 @@ export function AnalyzeCard({ onSettings }: { onSettings: () => void }) {
   const via =
     settings.mode === "api"
       ? `przez API · ${MODELS.find((m) => m.id === settings.model)?.label ?? settings.model}`
-      : `przez ${BRIDGE_APPS.find((a) => a.id === settings.bridgeApp)?.label ?? "czat"} (kopiuj–wklej, po ${80} na raz)`;
+      : `przez ${BRIDGE_APPS.find((a) => a.id === settings.bridgeApp)?.label ?? "czat"} (jeden plik albo kopiuj–wklej)`;
 
   return (
     <Card className="analyze">

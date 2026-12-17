@@ -116,18 +116,85 @@ ${batchPayload(nodes)}`;
 
 export class ParseError extends Error {}
 
-/** Czyta odpowiedź modelu (z API albo wklejoną z czatu) i mapuje krótkie id na węzły. */
+/* --------------------- Most „jeden plik” (duże biblioteki) --------------------- */
+
+export const BRIDGE_FILE_NAME = "linkeeper-zakladki.md";
+
+/**
+ * Jeden plik Markdown z poleceniem i wszystkimi zakładkami – do dodania w czacie jako załącznik.
+ * Odpowiedź jest zwięzła (jedna linia na zakładkę), bo przy tysiącach zakładek liczy się każdy znak.
+ * `only` – numery (od 1) zakładek do ujęcia, np. tylko tych, dla których brakuje odpowiedzi.
+ */
+export function bridgeFile(nodes: BNode[], only?: Set<number>): string {
+  const ids = nodes.map((_, i) => i + 1).filter((id) => !only || only.has(id));
+  const lines = ids.map((id) => {
+    const n = nodes[id - 1]!;
+    return `${id} | ${n.title.replace(/\s+/g, " ").slice(0, 160)} | ${(n.url ?? "").slice(0, 200)}`;
+  });
+  return `# Linkeeper – zakładki do uporządkowania
+
+${SYSTEM.replace('Zachowaj oryginalne "id".', "")}
+Pole "what" pomiń.
+
+## Jak odpowiedzieć
+Przygotuj plik tekstowy **linkeeper-odpowiedz.txt** do pobrania (jeśli nie możesz tworzyć plików – odpowiedz tekstem w bloku kodu).
+Jedna linia na zakładkę, w formacie:
+
+\`\`\`
+id | krótka nazwa | Kategoria/Podkategoria
+\`\`\`
+
+Przykład:
+\`\`\`
+1 | Ventusky | Pogoda/Radary
+2 | Allegro – zamówienia | Zakupy
+\`\`\`
+
+Zasady:
+- Uwzględnij wszystkie ${ids.length} zakładek, w kolejności, z tym samym numerem id.
+- Bez nagłówków, komentarzy i podsumowań – tylko linie w tym formacie.
+- Jeśli odpowiedź jest za długa na jeden raz, zrób kolejne części (linkeeper-odpowiedz-2.txt itd.) i kontynuuj od miejsca, w którym skończyłeś.
+
+## Zakładki (${ids.length}) – id | tytuł | adres
+${lines.join("\n")}
+`;
+}
+
+/** Odpowiedź w formacie linii `id | nazwa | kategoria`. Zwraca `null`, gdy tekst nie ma takich linii. */
+function parseLines(text: string): Record<string, unknown>[] | null {
+  const out: Record<string, unknown>[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim().replace(/^[-*]\s+/, "").replace(/^\|/, "").replace(/\|$/, "").trim();
+    const m = /^(\d+)\s*\|\s*(.+)$/.exec(line);
+    if (!m) continue;
+    const rest = m[2]!;
+    const cut = rest.lastIndexOf("|");
+    const name = (cut === -1 ? rest : rest.slice(0, cut)).trim();
+    const category = cut === -1 ? "" : rest.slice(cut + 1).trim();
+    out.push({ id: m[1], name, category });
+  }
+  return out.length ? out : null;
+}
+
+/**
+ * Czyta odpowiedź modelu (z API, wklejoną z czatu albo z pliku) i mapuje numery na węzły.
+ * Rozumie JSON `{"items":[…]}` oraz linie `id | nazwa | kategoria`.
+ */
 export function parseSuggestions(text: string, nodes: BNode[]): { suggestions: Suggestion[]; missing: number } {
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
-  if (start === -1 || end <= start) throw new ParseError("Nie znalazłem w odpowiedzi bloku JSON. Skopiuj całą odpowiedź czatu.");
-  let data: unknown;
-  try {
-    data = JSON.parse(text.slice(start, end + 1));
-  } catch {
-    throw new ParseError("Odpowiedź nie jest poprawnym JSON-em – może została ucięta? Poproś czat o dokończenie i wklej całość.");
+  let items: unknown;
+  if (start !== -1 && end > start && /"items"\s*:/.test(text)) {
+    try {
+      items = (JSON.parse(text.slice(start, end + 1)) as { items?: unknown }).items;
+    } catch {
+      items = parseLines(text);
+      if (!items) throw new ParseError("Odpowiedź nie jest poprawnym JSON-em – może została ucięta? Poproś czat o dokończenie i wklej całość.");
+    }
+  } else {
+    items = parseLines(text);
+    if (!items) throw new ParseError("Nie znalazłem w odpowiedzi propozycji. Wczytaj plik od czatu albo skopiuj całą odpowiedź.");
   }
-  const items = (data as { items?: unknown }).items;
   if (!Array.isArray(items)) throw new ParseError("W odpowiedzi brakuje listy „items”.");
 
   const out: Suggestion[] = [];

@@ -609,6 +609,37 @@ fn open_extension_folder(app: tauri::AppHandle) -> CmdResult<()> {
     Ok(())
 }
 
+/// Zapisuje plik tekstowy (np. listę zakładek dla czatu AI) w folderze Pobrane i zwraca jego ścieżkę.
+#[tauri::command]
+fn save_text_file(app: tauri::AppHandle, name: String, content: String) -> CmdResult<String> {
+    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || "-_. ".contains(c) { c } else { '_' }).collect();
+    let safe = safe.trim_start_matches('.').to_string();
+    if safe.is_empty() {
+        return Err("nieprawidłowa nazwa pliku".into());
+    }
+    let dir = app.path().download_dir().or_else(|_| app.path().document_dir()).map_err(err)?;
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    let path = dir.join(safe);
+    std::fs::write(&path, content).map_err(err)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Otwiera Eksplorator z zaznaczonym plikiem.
+#[tauri::command]
+fn reveal_file(path: String) -> CmdResult<()> {
+    let mut cmd = std::process::Command::new("explorer");
+    // Eksplorator wymaga „/select,"ścieżka"” w jednym, nieprzerobionym argumencie.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.raw_arg(format!("/select,\"{path}\""));
+    }
+    #[cfg(not(windows))]
+    cmd.arg(&path);
+    cmd.spawn().map_err(err)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Przeglądarka uruchomiła nas jako host rozszerzenia – bez okna, rozmowa przez stdin/stdout.
@@ -651,6 +682,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            save_text_file,
+            reveal_file,
             get_library,
             scan_browsers,
             apply_op,

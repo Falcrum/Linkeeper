@@ -2,13 +2,14 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   Archive, ArrowRight, Check, CircleSlash, ExternalLink, Link2Off, MoveRight, RefreshCw, ScanSearch, ShieldQuestion, Square, Trash2, X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Badge, Button, Card, Checkbox, Dialog, Progress, useToast } from "../components/ui";
 import { openExternal } from "../lib/ai";
 import { browserMeta, domainHue, domainOf } from "../lib/browsers";
 import { useLibrary } from "../lib/library";
 import { useLinkCheck } from "../lib/linkcheck";
 import { spring } from "../lib/motion";
+import { useRangeSelect } from "../lib/rangeSelect";
 import type { BNode, CheckResult, LinkStatus } from "../lib/types";
 import "./deadlinks.css";
 
@@ -53,6 +54,13 @@ export function DeadLinks() {
     for (const [key, result] of results) if (inTab(result.status, tab)) out.push({ key, result, nodes: byKey.get(key) ?? [] });
     return out.sort((a, b) => b.nodes.length - a.nodes.length || domainOf(a.result.url).localeCompare(domainOf(b.result.url)));
   }, [results, byKey, tab]);
+  const order = useMemo(() => rows.slice(0, limit).map((r) => r.key), [rows, limit]);
+  const setMany = useCallback((keys: string[], on: boolean) => setSelected((cur) => {
+    const n = new Set(cur);
+    for (const k of keys) if (on) n.add(k); else n.delete(k);
+    return n;
+  }), []);
+  const toggleRange = useRangeSelect(order, setMany);
 
   if (!library) {
     return (
@@ -73,7 +81,7 @@ export function DeadLinks() {
   const sel = [...selected].filter((k) => visibleKeys.has(k));
 
   const switchTab = (t: Tab) => { setTab(t); setLimit(PAGE); setSelected(new Set()); };
-  const toggle = (k: string, on: boolean) => setSelected((s) => { const n = new Set(s); if (on) n.add(k); else n.delete(k); return n; });
+  const toggle = (k: string, on: boolean, shift: boolean) => toggleRange(k, on, shift);
   const undoToast = (text: string) => toast.show({ text, actionLabel: "Cofnij", onAction: async () => { const l = await undo(); if (l) toast.show({ text: `Cofnięto: ${l}` }); } });
 
   const removeKeys = async (keys: string[]) => {
@@ -162,6 +170,7 @@ export function DeadLinks() {
             {rows.length > 0 && (
               <Checkbox checked={sel.length > 0 && sel.length === rows.length} onChange={(on) => setSelected(on ? new Set(rows.map((r) => r.key)) : new Set())}>
                 <span className="text-secondary">{sel.length ? `Zaznaczono ${num.format(sel.length)}` : "Zaznacz wszystkie"}</span>
+                {!sel.length && <span className="text-caption" style={{ marginLeft: 8 }}>· Shift+klik zaznacza zakres</span>}
               </Checkbox>
             )}
             <div style={{ flex: 1 }} className="text-secondary">
@@ -195,7 +204,7 @@ export function DeadLinks() {
                   row={r}
                   tab={tab}
                   selected={selected.has(r.key)}
-                  onSelect={(on) => toggle(r.key, on)}
+                  onSelect={(on, shift) => toggle(r.key, on, shift)}
                   sourceName={(k) => sources.get(k)}
                   onRemove={() => removeKeys([r.key])}
                   onUpdate={() => updateKeys([r.key])}
@@ -247,7 +256,7 @@ function LinkRow({ row, tab, selected, onSelect, sourceName, onRemove, onUpdate,
   row: Row;
   tab: Tab;
   selected: boolean;
-  onSelect: (on: boolean) => void;
+  onSelect: (on: boolean, shift: boolean) => void;
   sourceName: (key: string) => { browser: string; browserName: string; profileName: string } | undefined;
   onRemove: () => void;
   onUpdate: () => void;

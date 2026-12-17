@@ -1,11 +1,12 @@
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight, FolderInput, FolderTree, Info } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AnalyzeCard } from "../components/ai/AnalyzeCard";
 import { Button, Card, Checkbox, Segmented, useToast } from "../components/ui";
 import { domainHue, domainOf } from "../lib/browsers";
 import { useLibrary } from "../lib/library";
 import { spring } from "../lib/motion";
+import { useRangeSelect } from "../lib/rangeSelect";
 import type { RouteId } from "../lib/routes";
 import { useSuggestions } from "../lib/suggestions";
 import "./ai-pages.css";
@@ -92,13 +93,14 @@ export function Organize({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
   const folderCount = useMemo(() => new Set(plan.map((p) => p.path.join("/"))).size, [plan]);
   const browsers = useMemo(() => new Set(moves.map((m) => m.id.split("/")[0])).size, [moves]);
 
-  const toggleOff = (path: string, on: boolean) =>
+  const order = useMemo(() => tree.flatMap((c) => [c.path, ...c.subs.map((x) => x.path)]), [tree]);
+  const setMany = useCallback((paths: string[], on: boolean) =>
     setOff((prev) => {
       const n = new Set(prev);
-      if (on) n.delete(path);
-      else n.add(path);
+      for (const p of paths) if (on) n.delete(p); else n.add(p);
       return n;
-    });
+    }), []);
+  const toggleOff = useRangeSelect(order, setMany);
   const toggleOpen = (path: string) =>
     setOpen((prev) => {
       const n = new Set(prev);
@@ -140,7 +142,7 @@ export function Organize({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
       <button className="org-cat__toggle" onClick={() => toggleOpen(c.path)} aria-label={open.has(c.path) ? "Zwiń" : "Rozwiń"} aria-expanded={open.has(c.path)}>
         <motion.span animate={{ rotate: open.has(c.path) ? 90 : 0 }} transition={spring.snappy} style={{ display: "flex" }}><ChevronRight /></motion.span>
       </button>
-      <Checkbox checked={!isOff(c.path)} onChange={(on) => toggleOff(c.path, on)}>{""}</Checkbox>
+      <Checkbox checked={!isOff(c.path)} onChange={(on, shift) => toggleOff(c.path, on, shift)}>{""}</Checkbox>
       <FolderTree className="org-cat__icon" style={sub ? { opacity: 0.7 } : undefined} />
       <input
         className="org-cat__name"
