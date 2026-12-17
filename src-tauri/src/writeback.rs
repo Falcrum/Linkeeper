@@ -209,6 +209,10 @@ pub fn apply_chromium(json_text: &str, ch: &Changes) -> Result<(String, Applied)
     let mut done = Applied::default();
     let roots = root.get_mut("roots").and_then(Value::as_object_mut).context("brak sekcji „roots” w pliku zakładek")?;
 
+    // Numer dla nowych folderów liczymy z całego pliku, zanim cokolwiek z niego wyjmiemy –
+    // inaczej nowy folder mógłby dostać numer przenoszonej zakładki.
+    let mut next_id = roots.values().map(max_numeric_id).max().unwrap_or(0) + 1;
+
     // 1. Nazwy i adresy.
     for r in roots.values_mut() {
         edit_chromium(r, ch, &mut done);
@@ -229,7 +233,6 @@ pub fn apply_chromium(json_text: &str, ch: &Changes) -> Result<(String, Applied)
     }
 
     // 4. Nowe foldery – idempotentnie: jeśli folder o tej nazwie już jest u rodzica, używamy go.
-    let mut next_id = roots.values().map(max_numeric_id).max().unwrap_or(0) + 1;
     let mut alias: HashMap<String, String> = HashMap::new(); // id tymczasowe → id w pliku
     for f in &ch.new_folders {
         let parent = alias.get(&f.parent).cloned().unwrap_or_else(|| f.parent.clone());
