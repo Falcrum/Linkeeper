@@ -1,0 +1,108 @@
+/* ==========================================================================
+   Design tokens – Fluent 2 inspired. Jedno źródło prawdy dla kolorów,
+   typografii, odstępów, promieni i ruchu.
+   ========================================================================== */
+:root {
+  /* Typografia */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+
+  --text-caption: 12px;
+  --text-body: 14px;
+  --text-body-strong: 14px;
+  --text-subtitle: 20px;
+  --text-title: 28px;
+  --text-display: 40px;
+
+  /* Odstępy (siatka 4px) */
+  --sp-1: 4px;  --sp-2: 8px;  --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
+
+  /* Promienie */
+  --r-sm: 4px; --r-md: 8px; --r-lg: 12px; --r-xl: 16px; --r-full: 999px;
+
+  /* Ruch – krótko i sprężyście */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 120ms;
+  --dur-med: 200ms;
+  --dur-slow: 320ms;
+
+  /* Akcent */
+  --accent: #5b6cff;
+  --accent-hover: #4c5cf0;
+  --accent-pressed: #4150d9;
+  --accent-fg: #ffffff;
+  --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
+
+  /* Semantyka */
+  --success: #2fb171;
+  --warning: #f0a020;
+  --danger:  #ef4b5b;
+  --info:    #3b9bff;
+
+  --titlebar-h: 40px;
+  --sidebar-w: 248px;
+}
+
+/* ---------- Motyw ciemny (domyślny) ---------- */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #1c1c1f;              /* fallback, gdy brak Mica */
+  --bg-layer: rgba(255, 255, 255, 0.04);
+  --bg-layer-alt: rgba(255, 255, 255, 0.06);
+  --bg-card: rgba(255, 255, 255, 0.055);
+  --bg-card-hover: rgba(255, 255, 255, 0.085);
+  --bg-subtle-hover: rgba(255, 255, 255, 0.06);
+  --bg-subtle-pressed: rgba(255, 255, 255, 0.04);
+  --bg-control: rgba(255, 255, 255, 0.07);
+  --bg-control-hover: rgba(255, 255, 255, 0.1);
+  --bg-overlay: rgba(32, 32, 36, 0.86);
+
+  --stroke: rgba(255, 255, 255, 0.08);
+  --stroke-strong: rgba(255, 255, 255, 0.14);
+  --stroke-control: rgba(255, 255, 255, 0.09);
+
+  --fg: rgba(255, 255, 255, 0.96);
+  --fg-2: rgba(255, 255, 255, 0.72);
+  --fg-3: rgba(255, 255, 255, 0.5);
+  --fg-disabled: rgba(255, 255, 255, 0.36);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-flyout: 0 16px 40px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --accent-text: #9aa6ff;
+}
+
+/* ---------- Motyw jasny ---------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #f3f3f6;
+  --bg-layer: rgba(255, 255, 255, 0.5);
+  --bg-layer-alt: rgba(255, 255, 255, 0.7);
+  --bg-card: rgba(255, 255, 255, 0.72);
+  --bg-card-hover: rgba(255, 255, 255, 0.92);
+  --bg-subtle-hover: rgba(0, 0, 0, 0.045);
+  --bg-subtle-pressed: rgba(0, 0, 0, 0.03);
+  --bg-control: rgba(255, 255, 255, 0.8);
+  --bg-control-hover: rgba(250, 250, 252, 0.95);
+  --bg-overlay: rgba(252, 252, 254, 0.9);
+
+  --stroke: rgba(0, 0, 0, 0.07);
+  --stroke-strong: rgba(0, 0, 0, 0.12);
+  --stroke-control: rgba(0, 0, 0, 0.1);
+
+  --fg: rgba(0, 0, 0, 0.9);
+  --fg-2: rgba(0, 0, 0, 0.62);
+  --fg-3: rgba(0, 0, 0, 0.45);
+  --fg-disabled: rgba(0, 0, 0, 0.3);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-flyout: 0 16px 40px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
+  --accent-text: #3f4fd6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur-med: 0ms; --dur-slow: 0ms; }
+}

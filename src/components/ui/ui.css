@@ -1,0 +1,119 @@
+/* ---------- Button ---------- */
+.btn {
+  --h: 32px;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  height: var(--h); padding: 0 var(--sp-3);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--stroke-control);
+  background: var(--bg-control);
+  font-size: var(--text-body); font-weight: 500;
+  cursor: default; white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out),
+              border-color var(--dur-fast) var(--ease-out),
+              color var(--dur-fast) var(--ease-out);
+}
+.btn:hover { background: var(--bg-control-hover); }
+.btn:disabled { color: var(--fg-disabled); pointer-events: none; }
+.btn svg { width: 16px; height: 16px; flex: none; }
+.btn--lg { --h: 40px; padding: 0 var(--sp-4); }
+.btn--accent {
+  background: var(--accent); color: var(--accent-fg);
+  border-color: color-mix(in oklab, var(--accent) 70%, white 15%);
+}
+.btn--accent:hover { background: var(--accent-hover); }
+.btn--accent:active { background: var(--accent-pressed); }
+.btn--subtle { background: transparent; border-color: transparent; }
+.btn--subtle:hover { background: var(--bg-subtle-hover); }
+.btn--icon { width: var(--h); padding: 0; }
+
+/* ---------- Card ---------- */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(20px) saturate(1.2);
+}
+.card--interactive { transition: background-color var(--dur-med) var(--ease-out), border-color var(--dur-med) var(--ease-out); }
+.card--interactive:hover { background: var(--bg-card-hover); border-color: var(--stroke-strong); }
+
+/* ---------- Badge ---------- */
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 20px; padding: 0 var(--sp-2);
+  border-radius: var(--r-full);
+  font-size: var(--text-caption); font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-control); color: var(--fg-2);
+}
+.badge--accent  { background: var(--accent-soft); color: var(--accent-text); }
+.badge--danger  { background: color-mix(in oklab, var(--danger) 18%, transparent);  color: color-mix(in oklab, var(--danger) 80%, var(--fg)); }
+.badge--warning { background: color-mix(in oklab, var(--warning) 20%, transparent); color: color-mix(in oklab, var(--warning) 75%, var(--fg)); }
+.badge--success { background: color-mix(in oklab, var(--success) 18%, transparent); color: color-mix(in oklab, var(--success) 75%, var(--fg)); }
+
+/* ---------- Skeleton ---------- */
+.skeleton {
+  position: relative; overflow: hidden;
+  background: var(--bg-control);
+  border-radius: var(--r-sm);
+}
+.skeleton::after {
+  content: ""; position: absolute; inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--bg-control-hover), transparent);
+  animation: shimmer 1.4s var(--ease-in-out) infinite;
+}
+@keyframes shimmer { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .skeleton::after { animation: none; } }
+
+/* ---------- Progress ---------- */
+.progress { height: 4px; border-radius: var(--r-full); background: var(--stroke-strong); overflow: hidden; }
+.progress__bar { height: 100%; border-radius: inherit; background: var(--accent); transform-origin: left; }
+
+/* ---------- Segmented ---------- */
+.segmented {
+  position: relative; display: inline-flex; padding: 2px; gap: 2px;
+  border-radius: var(--r-md); background: var(--bg-layer-alt); border: 1px solid var(--stroke);
+}
+.segmented__item {
+  position: relative; z-index: 0;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 var(--sp-3);
+  border: 0; background: transparent; border-radius: 6px;
+  color: var(--fg-2); font-size: var(--text-caption); font-weight: 500;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.segmented__item svg { width: 14px; height: 14px; }
+.segmented__item[aria-checked="true"] { color: var(--fg); }
+.segmented__item:hover { color: var(--fg); }
+.segmented__thumb {
+  position: absolute; inset: 0; z-index: -1;
+  border-radius: 6px; background: var(--bg-control-hover);
+  border: 1px solid var(--stroke-control); box-shadow: var(--shadow-card);
+}
+
+/* ---------- Toast ---------- */
+.toast-region {
+  position: fixed; bottom: var(--sp-6); left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
+  z-index: 100; pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: var(--sp-3);
+  min-width: 320px; max-width: 520px;
+  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4);
+  background: var(--bg-overlay); backdrop-filter: blur(30px);
+  border: 1px solid var(--stroke-strong); border-radius: var(--r-md);
+  box-shadow: var(--shadow-flyout);
+}
+.toast__text { flex: 1; }
+.toast svg.toast__icon { width: 18px; height: 18px; color: var(--success); flex: none; }
+
+/* ---------- Kbd ---------- */
+.kbd {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 6px;
+  font-family: var(--font-sans); font-size: 11px; font-weight: 600; color: var(--fg-2);
+  border: 1px solid var(--stroke-strong); border-bottom-width: 2px; border-radius: var(--r-sm);
+  background: var(--bg-layer);
+}

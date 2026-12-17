@@ -1,0 +1,64 @@
+import { AnimatePresence, motion, MotionConfig } from "motion/react";
+import { useCallback, useEffect, useState } from "react";
+import { CommandPalette } from "./components/shell/CommandPalette";
+import { Sidebar } from "./components/shell/Sidebar";
+import { TitleBar } from "./components/shell/TitleBar";
+import "./components/shell/shell.css";
+import { ToastProvider } from "./components/ui";
+import { pageVariants } from "./lib/motion";
+import { routeById, type RouteId } from "./lib/routes";
+import { ThemeProvider } from "./lib/theme";
+import { ComingSoon } from "./pages/ComingSoon";
+import { Dashboard } from "./pages/Dashboard";
+import { Settings } from "./pages/Settings";
+import "./pages/pages.css";
+
+export default function App() {
+  const [route, setRoute] = useState<RouteId>("home");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const r = routeById[route];
+
+  const navigate = useCallback((id: RouteId) => setRoute(id), []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPaletteOpen((o) => !o); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <ThemeProvider>
+      {/* "user" = szanuj systemowe „Efekty animacji” w Windows */}
+      <MotionConfig reducedMotion="user">
+        <ToastProvider>
+          <div className="app">
+            <TitleBar onSearch={() => setPaletteOpen(true)} />
+            <Sidebar current={route} onNavigate={navigate} />
+            <main className="content">
+              <div className="content__scroll">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div key={route} className="page" variants={pageVariants} initial="initial" animate="animate" exit="exit">
+                    {route !== "home" && (
+                      <header className="page__header">
+                        <div>
+                          <h1 className="page__title">{r.label}</h1>
+                          <p className="page__subtitle">{r.description}</p>
+                        </div>
+                      </header>
+                    )}
+                    {route === "home" && <Dashboard onNavigate={navigate} />}
+                    {route === "settings" && <Settings />}
+                    {route !== "home" && route !== "settings" && <ComingSoon route={r} />}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            </main>
+          </div>
+          <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={navigate} />
+        </ToastProvider>
+      </MotionConfig>
+    </ThemeProvider>
+  );
+}

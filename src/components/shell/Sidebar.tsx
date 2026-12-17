@@ -1,0 +1,54 @@
+import { motion } from "motion/react";
+import { Badge } from "../ui";
+import { routes, type RouteId } from "../../lib/routes";
+import { spring } from "../../lib/motion";
+import { demoStats } from "../../lib/demo";
+
+const counts: Partial<Record<RouteId, { n: number; tone: "danger" | "warning" | "accent" }>> = {
+  duplicates: { n: demoStats.duplicates, tone: "warning" },
+  deadlinks: { n: demoStats.dead, tone: "danger" },
+};
+
+export function Sidebar({ current, onNavigate }: { current: RouteId; onNavigate: (id: RouteId) => void }) {
+  let lastSection: string | undefined;
+  const main = routes.filter((r) => r.id !== "settings");
+  const settings = routes.find((r) => r.id === "settings")!;
+
+  const item = (r: (typeof routes)[number]) => {
+    const active = r.id === current;
+    const Icon = r.icon;
+    const c = counts[r.id];
+    return (
+      <button
+        key={r.id}
+        className="navitem"
+        aria-current={active ? "page" : undefined}
+        onClick={() => onNavigate(r.id)}
+        title={r.label}
+      >
+        {active && <motion.span layoutId="nav-pill" className="navitem__pill" transition={spring.snappy} />}
+        <motion.span
+          style={{ display: "flex" }}
+          animate={active ? { scale: [1, 0.86, 1] } : { scale: 1 }}
+          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <Icon />
+        </motion.span>
+        <span className="navitem__label">{r.label}</span>
+        {c && <Badge tone={c.tone}>{c.n}</Badge>}
+      </button>
+    );
+  };
+
+  return (
+    <nav className="sidebar" aria-label="Nawigacja główna">
+      {main.map((r) => {
+        const header = r.section && r.section !== lastSection ? <div key={`s-${r.section}`} className="sidebar__section">{r.section}</div> : null;
+        lastSection = r.section;
+        return [header, item(r)];
+      })}
+      <div className="sidebar__spacer" />
+      {item(settings)}
+    </nav>
+  );
+}

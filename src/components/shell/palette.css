@@ -1,0 +1,30 @@
+.palette-backdrop {
+  position: fixed; inset: 0; z-index: 50;
+  background: rgba(0, 0, 0, 0.28);
+  display: flex; justify-content: center; align-items: flex-start;
+  padding-top: 12vh;
+}
+.palette {
+  width: min(640px, 92vw);
+  background: var(--bg-overlay); backdrop-filter: blur(40px) saturate(1.4);
+  border: 1px solid var(--stroke-strong); border-radius: var(--r-xl);
+  box-shadow: var(--shadow-flyout);
+  overflow: hidden;
+}
+.palette__input { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-4); height: 52px; border-bottom: 1px solid var(--stroke); }
+.palette__input svg { width: 18px; height: 18px; color: var(--fg-3); }
+.palette__input input { flex: 1; border: 0; outline: 0; background: transparent; font: inherit; font-size: 15px; color: var(--fg); }
+.palette__input input::placeholder { color: var(--fg-3); }
+.palette__list { padding: var(--sp-2); max-height: 50vh; overflow-y: auto; }
+.palette__item {
+  position: relative; z-index: 0; width: 100%;
+  display: flex; align-items: center; gap: var(--sp-3);
+  height: 40px; padding: 0 var(--sp-3);
+  border: 0; background: transparent; border-radius: var(--r-md); text-align: left;
+}
+.palette__item > svg { width: 16px; height: 16px; color: var(--fg-2); flex: none; }
+.palette__label { font-weight: 500; flex: none; }
+.palette__desc { color: var(--fg-3); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette__enter { margin-left: auto; width: 14px; height: 14px; color: var(--fg-3); flex: none; }
+.palette__sel { position: absolute; inset: 0; z-index: -1; border-radius: var(--r-md); background: var(--bg-subtle-hover); }
+.palette__empty { padding: var(--sp-6); text-align: center; color: var(--fg-3); }

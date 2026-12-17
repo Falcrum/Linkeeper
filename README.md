@@ -1,0 +1,44 @@
+# Bookmend
+
+Aplikacja na Windows, która zbiera zakładki ze wszystkich przeglądarek, wyszukuje duplikaty i martwe linki,
+porządkuje foldery i nazwy, a na końcu bezpiecznie zapisuje zmiany z powrotem do przeglądarek.
+
+**Stack:** Tauri 2 (Rust) · React 19 · TypeScript · Motion · Vite
+
+## Wymagania
+- Node.js 22+
+- Rust (stable) przez [rustup](https://rustup.rs) z toolchainem `x86_64-pc-windows-msvc`
+- Visual Studio Build Tools z komponentem „Programowanie aplikacji klasycznych w C++”
+- WebView2 (jest w Windows 11)
+
+## Uruchamianie
+```powershell
+npm install
+npm run tauri dev      # aplikacja okienkowa z hot reload
+npm run dev            # sam interfejs w przeglądarce (http://localhost:1420)
+npm run tauri build    # instalator NSIS w src-tauri/target/release/bundle/nsis
+```
+
+## Struktura
+```
+src/
+  styles/        tokeny design systemu (kolory, typografia, ruch) + style globalne
+  components/ui  biblioteka komponentów: Button, Card, Badge, Segmented, Toast, Progress…
+  components/shell  pasek tytułu, sidebar, paleta poleceń (Ctrl+K)
+  pages/         widoki aplikacji
+  lib/           motion presets, motyw, most do Tauri, trasy
+src-tauri/       rdzeń w Rust, konfiguracja okna i instalatora
+```
+
+## Plan
+| Faza | Zakres | Status |
+|---|---|---|
+| 0 | Szkielet, design system, okno z Mica, CI | ✅ |
+| 1 | Odczyt przeglądarek i biblioteka główna | ⏳ |
+| 2 | Duplikaty | |
+| 3 | Martwe linki | |
+| 4 | Zapis do przeglądarek + backupy | |
+| 5 | Instalator, autoupdate, podpis kodu | |
+| 6 | Reorganizacja folderów i krótkie nazwy | |
+| 7 | Rozszerzenie przeglądarki (zgodność z Sync) | |
+| 8 | Szlif | |
