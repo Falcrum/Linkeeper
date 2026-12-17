@@ -35,11 +35,11 @@ src-tauri/       rdzeń w Rust, konfiguracja okna i instalatora
 |---|---|---|
 | 0 | Szkielet, design system, okno z Mica, CI | ✅ |
 | 1 | Odczyt przeglądarek i biblioteka główna | ✅ (wymaga weryfikacji na Windows) |
-| 2 | Duplikaty | ⏳ |
+| 2 | Duplikaty, scalanie, historia zmian z cofaniem (Ctrl+Z) | ✅ |
 | 3 | Martwe linki | |
 | 4 | Zapis do przeglądarek (backupy ✅) | ⏳ |
 | 5 | Instalator, autoupdate, podpis kodu | |
-| 6 | Reorganizacja folderów i krótkie nazwy | |
+| 6 | Reorganizacja folderów i krótkie nazwy (silnik AI ✅: API Claude + most przez Claude/ChatGPT/Gemini/Grok) | ⏳ |
 | 7 | Rozszerzenie przeglądarki (zgodność z Sync) | |
 | 8 | Szlif | |
 
@@ -49,3 +49,10 @@ src-tauri/       rdzeń w Rust, konfiguracja okna i instalatora
 
 Wszystkie profile każdej przeglądarki są wykrywane automatycznie (`Local State` / `profiles.ini`).
 Skan tylko czyta – Firefox jest czytany z kopii `places.sqlite`, więc może być w tym czasie otwarty.
+
+## AI
+
+Dwa tryby (Ustawienia → Sztuczna inteligencja):
+
+- **Aplikacja AI (most)** – bez klucza, na Twojej subskrypcji Claude, ChatGPT, Gemini lub Grok. Linkeeper przygotowuje polecenie, wklejasz je do czatu, a odpowiedź z powrotem.
+- **Klucz API Anthropic** – w pełni automatycznie. Klucz jest przechowywany w Menedżerze poświadczeń Windows. Modele: Opus 5.5 (domyślny), Sonnet 5.5, Haiku 5.5.

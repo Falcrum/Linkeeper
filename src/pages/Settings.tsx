@@ -1,6 +1,7 @@
 import { DownloadCloud, Info, Monitor, Moon, Palette, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, Card, Segmented } from "../components/ui";
+import { AiSettings } from "../components/ai/AiSettings";
 import { getAppInfo, type AppInfo } from "../lib/tauri";
 import { useTheme, type ThemePref } from "../lib/theme";
 
@@ -31,6 +32,8 @@ export function Settings() {
           />
         </div>
       </Card>
+
+      <AiSettings />
 
       <div className="settings-label">Informacje</div>
       <Card>
