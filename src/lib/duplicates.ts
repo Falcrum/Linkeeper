@@ -6,7 +6,7 @@
  * - `similar` – ta sama domena i tytuł, ale inny adres → do decyzji użytkownika.
  */
 import { domainOf } from "./browsers";
-import type { AddItem, BNode, Library } from "./types";
+import type { AddItem, BNode, Library, Removal } from "./types";
 
 export interface Occurrence {
   node: BNode;
@@ -206,6 +206,8 @@ export function placement(n: BNode, byId: Map<string, BNode>): { root: string; p
  */
 export function missingPages(lib: Library, byId: Map<string, BNode>, included: string[]): MissingPage[] {
   const inc = new Set(included);
+  // Strony celowo usunięte w danej przeglądarce – nie proponujemy ich tam z powrotem.
+  const removed = new Set((lib.removals ?? []).map((r) => `${r.sourceKey}\u0000${r.urlKey}`));
   if (inc.size < 2) return [];
   const byKey = new Map<string, BNode[]>();
   for (const n of lib.nodes) {
@@ -218,6 +220,8 @@ export function missingPages(lib: Library, byId: Map<string, BNode>, included: s
   for (const [key, nodes] of byKey) {
     const present = [...new Set(nodes.map((n) => n.source))];
     if (present.length === inc.size) continue;
+    const missing = included.filter((s) => !present.includes(s) && !removed.has(`${s}\u0000${key}`));
+    if (!missing.length) continue;
     const best = pickKeeper(nodes.map((node) => ({ node, path: [] }))).node;
     const { root, path } = placement(best, byId);
     out.push({
@@ -226,7 +230,7 @@ export function missingPages(lib: Library, byId: Map<string, BNode>, included: s
       domain: domainOf(best.url),
       url: best.url!,
       present,
-      missing: included.filter((s) => !present.includes(s)),
+      missing,
       root,
       path,
     });
@@ -236,4 +240,27 @@ export function missingPages(lib: Library, byId: Map<string, BNode>, included: s
 
 export function addItemsFor(pages: MissingPage[]): AddItem[] {
   return pages.flatMap((p) => p.missing.map((source) => ({ source, root: p.root, path: p.path, title: p.title, url: p.url })));
+}
+
+/** Strona usunięta ręcznie w jednej przeglądarce, a nadal obecna w innych. */
+export interface DeletedPage {
+  removal: Removal;
+  /** Kopie w pozostałych (wybranych) profilach – do usunięcia. */
+  copies: BNode[];
+  /** Profile, które ją nadal mają. */
+  others: string[];
+  domain: string;
+}
+
+export function deletedPages(lib: Library, included: string[]): DeletedPage[] {
+  const inc = new Set(included);
+  const bySourceKey = new Set(lib.nodes.filter((n) => n.kind === "url" && n.urlKey).map((n) => `${n.source}\u0000${n.urlKey}`));
+  const out: DeletedPage[] = [];
+  for (const r of lib.removals ?? []) {
+    if (bySourceKey.has(`${r.sourceKey}\u0000${r.urlKey}`)) continue; // przywrócona (np. czeka na zapis)
+    const copies = lib.nodes.filter((n) => n.kind === "url" && n.urlKey === r.urlKey && n.source !== r.sourceKey && inc.has(n.source));
+    if (!copies.length) continue;
+    out.push({ removal: r, copies, others: [...new Set(copies.map((n) => n.source))], domain: domainOf(r.url) });
+  }
+  return out;
 }

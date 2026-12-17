@@ -72,6 +72,8 @@ pub struct Library {
     pub stats: Stats,
     /// Pełna historia zmian (także cofnięte – do ponawiania).
     pub ops: Vec<crate::ops::OpRecord>,
+    /// Zakładki usunięte w samej przeglądarce (nie przez Linkeepera).
+    pub removals: Vec<crate::removals::Removal>,
 }
 
 impl Library {
@@ -82,7 +84,7 @@ impl Library {
     pub fn with_ops(sources: Vec<Source>, base: Vec<Node>, ops: Vec<crate::ops::OpRecord>) -> Self {
         let nodes = crate::ops::apply(base, &ops);
         let stats = compute_stats(&sources, &nodes);
-        Self { sources, nodes, stats, ops }
+        Self { sources, nodes, stats, ops, removals: Vec::new() }
     }
 }
 

@@ -87,6 +87,17 @@ pub fn read_file(source_key: &str, path: &Path) -> Result<Vec<Node>> {
 /// (np. „KAMIL-HOME”, „SM-S938B”). Tylko folder tego komputera jest naprawdę tutejszy – pozostałe
 /// to kopie z innych urządzeń, które Opera Sync odtwarza po każdej zmianie. Guid lokalnego folderu
 /// jest w `Secure Preferences` → `speeddial.bookmarks_folder_guid`.
+/// Czy profil ma włączoną synchronizację zakładek z kontem (Google, Microsoft, Opera).
+/// Chromium trzyma wtedy w pliku `Bookmarks` niepuste `sync_metadata`. Zapis prosto do pliku
+/// zostaje w takim profilu zwykle cofnięty albo zmieszany przez serwer synchronizacji.
+pub fn account_sync(bookmarks_path: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(bookmarks_path) else { return false };
+    serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|v| v.get("sync_metadata").and_then(Value::as_str).map(|s| !s.is_empty()))
+        .unwrap_or(false)
+}
+
 pub fn local_speed_dial(profile_dir: &Path) -> Option<String> {
     ["Secure Preferences", "Preferences"].iter().find_map(|f| {
         let text = std::fs::read_to_string(profile_dir.join(f)).ok()?;

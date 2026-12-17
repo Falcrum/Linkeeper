@@ -62,3 +62,13 @@ body:has(.changes) { --toast-lift: 60px; }
 .miss-chip--on .tile { opacity: 1; filter: none; }
 .miss-tiles { display: flex; gap: 4px; }
 .tile--missing { background: transparent !important; border: 1.5px dashed var(--fg-3); color: var(--fg-3); }
+
+.del-card { margin-bottom: var(--sp-4); padding: var(--sp-4); border-color: color-mix(in oklab, var(--danger) 30%, var(--stroke)); }
+.del-card__head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-3); }
+.del-card__head > svg { width: 20px; height: 20px; color: var(--danger); flex: none; }
+.del-card__head > div { flex: 1; min-width: 0; }
+.del-card__title { font-weight: 600; }
+.del-list { display: flex; flex-direction: column; gap: 2px; }
+.del-row { display: flex; align-items: center; gap: var(--sp-3); padding: 6px 8px; border-radius: var(--r-md); }
+.del-row:hover { background: var(--bg-subtle-hover); }
+.del-row .dup-row__text { flex: 1; min-width: 0; }

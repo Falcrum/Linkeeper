@@ -9,7 +9,7 @@ use anyhow::Result;
 use rusqlite::{params, Connection};
 use std::path::Path;
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 
 pub fn open(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
@@ -85,6 +85,9 @@ fn migrate(conn: &Connection) -> Result<()> {
     if v < 5 {
         crate::bridge::migrate(conn)?;
     }
+    if v < 6 {
+        crate::removals::migrate(conn)?;
+    }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
@@ -139,7 +142,16 @@ pub fn replace_all(conn: &mut Connection, lib: &Library) -> Result<()> {
 
 pub fn load(conn: &Connection) -> Result<Library> {
     let (sources, nodes) = load_scan(conn)?;
-    Ok(Library::with_ops(sources, nodes, load_ops(conn)?))
+    let mut lib = Library::with_ops(sources, nodes, load_ops(conn)?);
+    lib.removals = crate::removals::load(conn)?;
+    Ok(lib)
+}
+
+/// Zapisuje nowy skan, wcześniej odnotowując zakładki usunięte w samych przeglądarkach.
+pub fn store_scan(conn: &mut Connection, lib: &Library) -> Result<()> {
+    let (old_sources, old) = load_scan(conn)?;
+    crate::removals::record_scan(conn, &old_sources, &old, &lib.sources, &lib.nodes)?;
+    replace_all(conn, lib)
 }
 
 /// Surowy wynik ostatniego skanu – bez nałożonych zmian użytkownika.

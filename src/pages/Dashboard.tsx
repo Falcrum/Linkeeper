@@ -6,16 +6,13 @@ import { Badge, Button, Card, Progress, Skeleton } from "../components/ui";
 import { CountUp } from "../components/ui/CountUp";
 import { browserMeta } from "../lib/browsers";
 import { useLibrary } from "../lib/library";
+import { useLinkCheck } from "../lib/linkcheck";
 import { spring, stagger, staggerItem } from "../lib/motion";
 import type { RouteId } from "../lib/routes";
+import { plural } from "../lib/format";
 import { isTauri } from "../lib/tauri";
 
 const pl = new Intl.NumberFormat("pl-PL");
-const plural = (n: number, one: string, few: string, many: string) => {
-  if (n === 1) return one;
-  const d = n % 10, h = n % 100;
-  return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
-};
 
 function greeting() {
   const h = new Date().getHours();
@@ -24,6 +21,8 @@ function greeting() {
 
 export function Dashboard({ onNavigate }: { onNavigate: (id: RouteId) => void }) {
   const { library, loading, scanning, progress, lastError, scan } = useLibrary();
+  const { counts, results } = useLinkCheck();
+  const checked = results.size > 0;
 
   const browsers = useMemo(() => {
     if (!library) return [];
@@ -54,7 +53,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: RouteId) => void })
     { label: "Wszystkie zakładki", value: stats.bookmarks, hint: `${pl.format(stats.folders)} ${plural(stats.folders, "folder", "foldery", "folderów")}`, icon: BookMarked, color: "var(--accent)" },
     { label: "Unikalne strony", value: stats.unique, hint: "po scaleniu przeglądarek", icon: Sparkles, color: "var(--success)" },
     { label: "Duplikaty", value: stats.redundant, hint: "zbędnych kopii do scalenia", icon: Copy, color: "var(--warning)" },
-    { label: "Martwe linki", value: null, hint: "sprawdzanie w fazie 3", icon: Link2Off, color: "var(--danger)" },
+    { label: "Martwe linki", value: checked ? counts.dead : null, hint: checked ? `${pl.format(counts.redirect)} ${plural(counts.redirect, "przeniesiona", "przeniesione", "przeniesionych")}` : "jeszcze nie sprawdzone", icon: Link2Off, color: "var(--danger)" },
   ];
 
   const steps: { id: RouteId; title: string; desc: string; icon: typeof Copy }[] = [

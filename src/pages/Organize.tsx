@@ -9,11 +9,10 @@ import { spring } from "../lib/motion";
 import { useRangeSelect } from "../lib/rangeSelect";
 import type { RouteId } from "../lib/routes";
 import { useSuggestions } from "../lib/suggestions";
+import { plural } from "../lib/format";
 import "./ai-pages.css";
 
 const num = new Intl.NumberFormat("pl-PL");
-const plural = (n: number, one: string, few: string, many: string) =>
-  n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many;
 const SHOW = 40;
 
 interface Leaf {

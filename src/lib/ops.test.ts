@@ -65,3 +65,24 @@ describe("missingPages + add", () => {
     expect(applyOps(after, [rec({ type: "add", items: addItemsFor(pages) })])).toHaveLength(after.length);
   });
 });
+
+describe("zakładki usunięte w przeglądarce", () => {
+  it("nie wracają przy uzupełnianiu, a „Usuń wszędzie” obejmuje pozostałe profile", async () => {
+    const { missingPages, deletedPages } = await import("./duplicates");
+    const f: BNode[] = [
+      { ...n("f/bar", null, "folder", "Pasek", "toolbar"), source: "f" },
+      { ...n("f/menu", null, "folder", "Menu", "menu"), source: "f" },
+      { ...n("f/a3", "f/bar", "url", "ventusky", null, 0), source: "f" },
+    ];
+    const nodes = [...base, ...f];
+    const byId = new Map(nodes.map((x) => [x.id, x]));
+    const removals = [{ sourceKey: "f", urlKey: "meteo.pl", title: "meteo", url: "https://meteo.pl/", removedAt: 1 }];
+    const lib = { sources: [], nodes, stats: {}, removals } as unknown as import("./types").Library;
+    expect(missingPages(lib, byId, ["c", "f"]).map((p) => p.key)).toEqual(["radar.pl"]);
+    const del = deletedPages(lib, ["c", "f"]);
+    expect(del).toHaveLength(1);
+    expect(del[0].copies.map((x) => x.source)).toEqual(["c"]);
+    // Profil „c” odznaczony – nie ma czego usuwać.
+    expect(deletedPages(lib, ["f"])).toEqual([]);
+  });
+});

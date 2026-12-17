@@ -41,6 +41,16 @@ export interface Library {
   nodes: BNode[];
   stats: Stats;
   ops: OpRecord[];
+  /** Zakładki usunięte w samej przeglądarce (nie przez Linkeepera). */
+  removals: Removal[];
+}
+
+export interface Removal {
+  sourceKey: string;
+  urlKey: string;
+  title: string;
+  url: string;
+  removedAt: number;
 }
 
 export interface ScanProgress {
@@ -145,6 +155,8 @@ export interface PlanItem {
   extension: boolean;
   /** Zmiany czekają już na rozszerzenie. */
   queued: boolean;
+  /** Synchronizacja zakładek z kontem – zapis prosto do pliku zostanie cofnięty. */
+  accountSync: boolean;
 }
 
 export interface SyncPlan {

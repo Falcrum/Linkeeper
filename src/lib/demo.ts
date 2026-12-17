@@ -98,6 +98,7 @@ export function demoLibrary(): Library {
     sources,
     nodes,
     ops: [],
+    removals: [],
     stats: {
       sources: sources.length,
       bookmarks: urls.length,

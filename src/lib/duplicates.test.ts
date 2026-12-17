@@ -9,7 +9,7 @@ function node(p: Partial<BNode>): BNode {
 }
 
 function lib(nodes: BNode[]): Library {
-  return { sources: [], nodes, ops: [], stats: { sources: 0, bookmarks: 0, folders: 0, unique: 0, duplicates: 0, redundant: 0 } };
+  return { sources: [], nodes, ops: [], removals: [], stats: { sources: 0, bookmarks: 0, folders: 0, unique: 0, duplicates: 0, redundant: 0 } };
 }
 
 function setup() {

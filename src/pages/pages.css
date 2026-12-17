@@ -42,13 +42,6 @@
 .step__desc { font-size: var(--text-caption); color: var(--fg-2); }
 .step__chev { margin-left: auto; color: var(--fg-3); width: 16px; height: 16px; }
 
-.soon { display: grid; place-items: center; text-align: center; padding: var(--sp-12) var(--sp-6); }
-.soon__icon { width: 72px; height: 72px; border-radius: 20px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); margin: 0 auto var(--sp-5); }
-.soon__icon svg { width: 34px; height: 34px; }
-.soon__title { font-family: var(--font-display); font-size: var(--text-subtitle); font-weight: 600; }
-.soon__desc { color: var(--fg-2); margin-top: var(--sp-2); max-width: 46ch; }
-.soon__skeleton { width: min(560px, 100%); margin-top: var(--sp-8); display: flex; flex-direction: column; gap: var(--sp-3); text-align: left; }
-.soon__row { display: flex; gap: var(--sp-3); align-items: center; }
 
 .settings-row { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); }
 .settings-row + .settings-row { border-top: 1px solid var(--stroke); }

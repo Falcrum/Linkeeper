@@ -7,7 +7,7 @@ import { applyOps, NEW_PREFIX } from "./ops";
 import { demoRunning } from "./procs";
 import { demoExtension, demoQueue } from "./extension";
 import { isTauri } from "./tauri";
-import type { BNode, Library, Op, OpRecord, PlanItem, ScanProgress, SyncPlan, WriteReport } from "./types";
+import type { BNode, Library, Op, OpRecord, PlanItem, ScanProgress, SyncPlan, WriteReport, Removal } from "./types";
 
 interface Indexes {
   byId: Map<string, BNode>;
@@ -32,7 +32,9 @@ interface LibraryCtx {
   redo: () => Promise<string | null>;
   syncPlan: () => Promise<SyncPlan>;
   /** Zapisuje oczekujące zmiany do przeglądarek (kopia → zapis → ponowny skan). */
-  writeToBrowsers: (viaExtension?: string[]) => Promise<WriteReport>;
+  writeToBrowsers: (viaExtension?: string[], skip?: string[]) => Promise<WriteReport>;
+  /** Zapomina zakładkę usuniętą w przeglądarce (nie będzie już pokazywana). */
+  forgetRemoval: (sourceKey: string, urlKey: string) => Promise<void>;
 }
 
 const Ctx = createContext<LibraryCtx | null>(null);
@@ -66,6 +68,17 @@ let demoBase: Library | null = null;
 let demoOps: OpRecord[] = [];
 let demoSeq = 0;
 
+let demoForgotten = new Set<string>();
+/** Przykład: strona usunięta ręcznie w Edge, a nadal obecna w innych przeglądarkach. */
+function demoRemovals(base: BNode[], nodes: BNode[]): Removal[] {
+  const edge = demoBase!.sources.find((s) => s.browser === "edge");
+  if (!edge) return [];
+  const inEdge = new Set(base.filter((n) => n.source === edge.key).map((n) => n.urlKey));
+  const cand = base.find((n) => n.kind === "url" && n.urlKey && n.source !== edge.key && !inEdge.has(n.urlKey) && !demoForgotten.has(n.urlKey));
+  if (!cand || !nodes.some((n) => n.urlKey === cand.urlKey)) return [];
+  return [{ sourceKey: edge.key, urlKey: cand.urlKey!, title: cand.title, url: cand.url!, removedAt: Date.now() - 2 * 86400_000 }];
+}
+
 function demoAssemble(): Library {
   const base = demoBase!;
 
@@ -77,6 +90,7 @@ function demoAssemble(): Library {
     sources: base.sources,
     nodes,
     ops: demoOps.map((o) => ({ ...o })),
+    removals: demoRemovals(base.nodes, nodes),
     stats: { sources: base.sources.length, bookmarks: urls.length, folders: nodes.length - urls.length, unique, duplicates: keys.length - unique, redundant: countRedundant(nodes) },
   };
 }
@@ -93,7 +107,7 @@ function demoPlan(): SyncPlan {
     let it = per.get(key);
     if (!it) {
       const s = demoBase!.sources.find((x) => x.key === key)!;
-      it = { key, browser: s.browser, browserName: s.browserName, profileName: s.profileName, removedUrls: 0, removedFolders: 0, updatedUrls: 0, renamed: 0, moved: 0, newFolders: 0, added: 0, running: demoRunning.has(s.browser), found: true, extension: demoExtension.has(s.browser), queued: false };
+      it = { key, browser: s.browser, browserName: s.browserName, profileName: s.profileName, removedUrls: 0, removedFolders: 0, updatedUrls: 0, renamed: 0, moved: 0, newFolders: 0, added: 0, running: demoRunning.has(s.browser), found: true, extension: demoExtension.has(s.browser), queued: false, accountSync: s.browser !== "firefox" };
       per.set(key, it);
     }
     return it;
@@ -228,9 +242,9 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     return demoPlan();
   }, []);
 
-  const writeToBrowsers = useCallback(async (viaExtension: string[] = []): Promise<WriteReport> => {
+  const writeToBrowsers = useCallback(async (viaExtension: string[] = [], skip: string[] = []): Promise<WriteReport> => {
     if (isTauri) {
-      const report = await invoke<WriteReport>("write_to_browsers", { viaExtension });
+      const report = await invoke<WriteReport>("write_to_browsers", { viaExtension, skip });
       setLibrary(report.library);
       return report;
     }
@@ -250,6 +264,15 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const forgetRemoval = useCallback(async (sourceKey: string, urlKey: string) => {
+    if (isTauri) {
+      setLibrary(await invoke<Library>("forget_removal", { sourceKey, urlKey }));
+      return;
+    }
+    demoForgotten.add(urlKey);
+    if (demoBase) setLibrary(demoAssemble());
+  }, []);
+
   const index = useMemo(() => buildIndexes(library), [library]);
   const pending = useMemo(() => library?.ops.filter((o) => !o.undone && !o.synced) ?? [], [library]);
   const canRedo = !!library?.ops.some((o) => o.undone);
@@ -265,7 +288,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   }, [library, scan]);
 
   return (
-    <Ctx.Provider value={{ library, index, loading, scanning, progress, lastError, scan, pending, canRedo, apply, undo, redo, syncPlan, writeToBrowsers }}>
+    <Ctx.Provider value={{ library, index, loading, scanning, progress, lastError, scan, pending, canRedo, apply, undo, redo, syncPlan, writeToBrowsers, forgetRemoval }}>
       {children}
     </Ctx.Provider>
   );

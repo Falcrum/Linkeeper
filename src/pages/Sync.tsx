@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import {
-  AlertTriangle, ArchiveRestore, Check, ChevronDown, CircleX, CloudOff, History, Info, Loader2, Plug, Power, RefreshCw, Save, ShieldCheck,
+  AlertTriangle, ArchiveRestore, Check, ChevronDown, CircleX, CloudOff, History, Loader2, Plug, Power, RefreshCw, Save, ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Card, Checkbox, Dialog, useToast } from "../components/ui";
@@ -12,11 +12,10 @@ import { closeBrowsers, launchBrowsers } from "../lib/procs";
 import { EXTENSION_BROWSERS, getExtensionInfo } from "../lib/extension";
 import { isTauri } from "../lib/tauri";
 import type { ExtJob, SyncPlan, WriteReport } from "../lib/types";
+import { plural } from "../lib/format";
 import "./sync.css";
 
 const num = new Intl.NumberFormat("pl-PL");
-const plural = (n: number, one: string, few: string, many: string) =>
-  n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many;
 
 export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
   const { library, pending, syncPlan, writeToBrowsers, scan } = useLibrary();
@@ -33,6 +32,8 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
   const [relaunched, setRelaunched] = useState(false);
   const [useExt, setUseExt] = useState(() => localStorage.getItem("linkeeper.useExtension") !== "0");
   const [extJobs, setExtJobs] = useState<ExtJob[] | null>(null);
+  /** Ręczny wybór profili do zapisu (domyślnie pomijamy te z synchronizacją konta bez rozszerzenia). */
+  const [choice, setChoice] = useState<Map<string, boolean>>(new Map());
   const toggleExt = (on: boolean) => {
     localStorage.setItem("linkeeper.useExtension", on ? "1" : "0");
     setUseExt(on);
@@ -76,7 +77,7 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
         }
       }
       setPhase("writing");
-      const r = await writeToBrowsers(viaKeys);
+      const r = await writeToBrowsers(viaKeys, skipKeys);
       setReport(r);
       setExtJobs(null);
       const ok = r.results.filter((x) => x.ok).length;
@@ -96,12 +97,19 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
     }
   };
 
-  const items = plan?.items ?? [];
+  const allItems = plan?.items ?? [];
   const viaExt = (i: { extension: boolean }) => useExt && i.extension;
+  /** Zapis prosto do pliku zostałby cofnięty przez synchronizację konta. */
+  const syncRisk = (i: { accountSync: boolean; extension: boolean }) => i.accountSync && !viaExt(i);
+  const included = (i: { key: string; accountSync: boolean; extension: boolean }) => choice.get(i.key) ?? !syncRisk(i);
+  const items = allItems.filter(included);
+  const skipKeys = allItems.filter((i) => !included(i)).map((i) => i.key);
+  const setIncluded = (key: string, on: boolean) => setChoice((m) => new Map(m).set(key, on));
+  const risky = allItems.filter(syncRisk);
   const viaKeys = items.filter(viaExt).map((i) => i.key);
   const running = items.filter((i) => i.running && !viaExt(i));
   const anyExt = items.some((i) => i.extension);
-  const missingExt = items.filter((i) => !i.extension && EXTENSION_BROWSERS[i.browser]);
+  const missingExt = allItems.filter((i) => !i.extension && EXTENSION_BROWSERS[i.browser]);
   const blocked = items.some((i) => !i.found);
   const runningNames = [...new Set(running.map((r) => r.browserName))];
   const totals = items.reduce(
@@ -226,11 +234,13 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
 
       <div className="settings-label">Gdzie zapiszę</div>
       <motion.div className="sync-profiles" variants={stagger} initial="initial" animate="animate">
-        {items.map((i) => {
+        {allItems.map((i) => {
           const m = browserMeta(i.browser);
+          const on = included(i);
           return (
             <motion.div key={i.key} variants={staggerItem}>
-              <Card className={`sync-profile ${i.running && !viaExt(i) ? "sync-profile--running" : ""}`}>
+              <Card className={`sync-profile ${on && i.running && !viaExt(i) ? "sync-profile--running" : ""} ${on ? "" : "sync-profile--skipped"}`}>
+                <Checkbox checked={on} onChange={(v) => setIncluded(i.key, v)}><span className="sr-only">Zapisz w tym profilu</span></Checkbox>
                 <span className="tile" style={{ background: m.color }}>{m.short}</span>
                 <div className="sync-profile__text">
                   <div className="sync-profile__name">{i.browserName} <span className="text-secondary">· {i.profileName}</span></div>
@@ -242,10 +252,13 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
                     {i.newFolders > 0 && <Badge tone="success">+{num.format(i.newFolders)} {plural(i.newFolders, "folder", "foldery", "folderów")}</Badge>}
                     {i.added > 0 && <Badge tone="success">+{num.format(i.added)} {plural(i.added, "zakładka", "zakładki", "zakładek")}</Badge>}
                     {i.moved > 0 && <Badge>{num.format(i.moved)} {plural(i.moved, "przeniesiona", "przeniesione", "przeniesionych")}</Badge>}
+                    {syncRisk(i) && <Badge tone="warning"><CloudOff className="ico-inline" /> synchronizacja konta – zapis do pliku zostanie cofnięty</Badge>}
                   </div>
                 </div>
                 <AnimatePresence mode="wait" initial={false}>
-                  {!i.found ? (
+                  {!on ? (
+                    <motion.span key="skip" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><Badge>pominięty – zmiany poczekają</Badge></motion.span>
+                  ) : !i.found ? (
                     <motion.span key="nf" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><Badge tone="danger"><CloudOff className="ico-inline" /> profil nie istnieje</Badge></motion.span>
                   ) : i.queued ? (
                     <motion.span key="q" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}>
@@ -278,7 +291,7 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
             <Checkbox checked={useExt} onChange={toggleExt}>Zapisuj przez rozszerzenie Linkeeper, gdzie jest zainstalowane – bez zamykania przeglądarki i zgodnie z synchronizacją konta</Checkbox>
           </div>
         )}
-        {missingExt.length > 0 && (
+        {missingExt.length > 0 && risky.length === 0 && (
           <div className="callout"><Plug /><div>
             <b>Nie chcesz zamykać przeglądarki?</b> Zainstaluj rozszerzenie Linkeeper w {[...new Set(missingExt.map((i) => EXTENSION_BROWSERS[i.browser]!.name))].join(", ")} – zapisze zmiany w otwartej przeglądarce, a synchronizacja konta ich nie cofnie.{" "}
             <button className="link" onClick={() => onNavigate("settings")}>Jak zainstalować</button>
@@ -289,8 +302,13 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
             <b>Otwarte: {runningNames.join(", ")}.</b> Przy zapisie zamknę je za Ciebie (przeglądarka nadpisałaby zmiany przy zamknięciu), a potem uruchomię ponownie – karty zwykle wracają same.
           </div></div>
         )}
-        {items.some((i) => !viaExt(i) && i.browser !== "firefox" && EXTENSION_BROWSERS[i.browser]) && (
-          <div className="callout"><Info /><div>Przy zapisie bez rozszerzenia <b>synchronizacja konta</b> Chrome, Edge lub Opery może przywrócić usunięte zakładki. Firefox Sync rozumie zmiany i przeniesie je na Twoje inne urządzenia.</div></div>
+        {risky.length > 0 && (
+          <div className="callout callout--warning"><CloudOff /><div>
+            <b>{[...new Set(risky.map((i) => i.browserName))].join(", ")} {risky.length === 1 ? "synchronizuje" : "synchronizują"} zakładki z kontem.</b>{" "}
+            Zmiany zapisane prosto do pliku serwer synchronizacji cofa albo miesza ze starymi folderami przy następnym uruchomieniu przeglądarki.
+            Takie profile domyślnie pomijam – ich zmiany poczekają, aż zainstalujesz rozszerzenie Linkeeper, które zapisze je tak, jak zrobiłbyś to ręcznie.{" "}
+            <button className="link" onClick={() => onNavigate("settings")}>Jak zainstalować rozszerzenie</button>
+          </div></div>
         )}
         {error && <div className="callout callout--danger"><CircleX /><div>{error}</div></div>}
       </div>

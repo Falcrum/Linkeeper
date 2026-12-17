@@ -9,7 +9,6 @@ import { LibraryProvider } from "./lib/library";
 import { pageVariants } from "./lib/motion";
 import { routeById, type RouteId } from "./lib/routes";
 import { ThemeProvider } from "./lib/theme";
-import { ComingSoon } from "./pages/ComingSoon";
 import { Dashboard } from "./pages/Dashboard";
 import { LibraryView } from "./pages/LibraryView";
 import { Backups } from "./pages/Backups";
@@ -80,7 +79,6 @@ export default function App() {
                       {route === "sync" && <Sync onNavigate={navigate} />}
                       {route === "rename" && <Rename onNavigate={navigate} />}
                       {route === "organize" && <Organize onNavigate={navigate} />}
-                      {r.phase && <ComingSoon route={r} />}
                       </ErrorBoundary>
                     </motion.div>
                   </AnimatePresence>

@@ -1,13 +1,14 @@
 import { AnimatePresence, motion } from "motion/react";
 import { openExternal } from "../lib/tauri";
-import { Check, Combine, Copy, CopyPlus, ExternalLink, GitMerge, Info, Layers, ScanSearch, Sparkles, Trash2 } from "lucide-react";
+import { Check, Combine, Copy, CopyPlus, ExternalLink, GitMerge, Info, Layers, ScanSearch, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, Button, Card, Dialog, useToast } from "../components/ui";
 import { browserMeta, domainHue } from "../lib/browsers";
-import { addItemsFor, analyze, missingPages, removalFor, type DupGroup, type MissingPage } from "../lib/duplicates";
+import { addItemsFor, analyze, deletedPages, missingPages, placement, removalFor, type DeletedPage, type DupGroup, type MissingPage } from "../lib/duplicates";
 import { useLibrary } from "../lib/library";
 import { spring } from "../lib/motion";
 import type { Source } from "../lib/types";
+import { plural } from "../lib/format";
 import "./duplicates.css";
 
 type Tab = "same" | "missing" | "similar";
@@ -18,7 +19,8 @@ const dateFmt = new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "short
 const num = new Intl.NumberFormat("pl-PL");
 
 export function Duplicates() {
-  const { library, index, apply, undo, scan, scanning } = useLibrary();
+  const { library, index, apply, undo, scan, scanning, forgetRemoval } = useLibrary();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const toast = useToast();
   const [tab, setTab] = useState<Tab>("same");
   const [limit, setLimit] = useState(PAGE);
@@ -38,6 +40,7 @@ export function Duplicates() {
   const sources = useMemo(() => new Map(library?.sources.map((s) => [s.key, s]) ?? []), [library]);
   const included = useMemo(() => (library?.sources ?? []).filter((s) => !s.error && !excluded.includes(s.key)).map((s) => s.key), [library, excluded]);
   const missing = useMemo(() => (library ? missingPages(library, index.byId, included) : []), [library, index, included]);
+  const deleted = useMemo(() => (library ? deletedPages(library, included) : []), [library, included]);
   const lacking = useMemo(() => {
     const m = new Map<string, number>();
     for (const p of missing) for (const s of p.missing) m.set(s, (m.get(s) ?? 0) + 1);
@@ -83,6 +86,21 @@ export function Duplicates() {
     undoToast(`Dodano ${num.format(items.length)} ${items.length === 1 ? "zakładkę" : "zakładek"}`);
   };
 
+  const deleteEverywhere = async (pages: DeletedPage[]) => {
+    setConfirmDelete(false);
+    const ids = pages.flatMap((p) => p.copies.map((n) => n.id));
+    if (!ids.length) return;
+    await apply(pages.length === 1 ? `Usunięto „${pages[0]!.removal.title || pages[0]!.domain}” we wszystkich przeglądarkach` : `Usunięto ${pages.length} stron usuniętych wcześniej w jednej przeglądarce`, { type: "remove", ids });
+    undoToast(`Usunięto ${num.format(ids.length)} ${plural(ids.length, "zakładkę", "zakładki", "zakładek")}`);
+  };
+
+  const restore = async (p: DeletedPage) => {
+    const best = p.copies[0]!;
+    const { root, path } = placement(best, index.byId);
+    await apply(`Przywrócono „${p.removal.title || p.domain}”`, { type: "add", items: [{ source: p.removal.sourceKey, root, path, title: p.removal.title || best.title, url: p.removal.url || best.url! }] });
+    undoToast(`Przywrócono „${p.removal.title || p.domain}”`);
+  };
+
   const fillAll = async () => {
     setConfirmFill(false);
     await addPages(missing, `Uzupełniono brakujące zakładki (+${toAdd})`);
@@ -95,7 +113,7 @@ export function Duplicates() {
 
   const tabs: { id: Tab; label: string; value: number; hint: string; icon: typeof Copy; color: string }[] = [
     { id: "same", label: "W tej samej przeglądarce", value: analysis.removable, hint: `${analysis.same.length} stron zapisanych kilka razy`, icon: Copy, color: "var(--warning)" },
-    { id: "missing", label: "Brakuje w niektórych", value: missing.length, hint: "stron, których nie ma we wszystkich przeglądarkach", icon: Layers, color: "var(--accent)" },
+    { id: "missing", label: "Brakuje w niektórych", value: missing.length + deleted.length, hint: "stron, których nie ma we wszystkich przeglądarkach", icon: Layers, color: "var(--accent)" },
     { id: "similar", label: "Podobne", value: analysis.similar.length, hint: "ten sam tytuł, inny adres", icon: Sparkles, color: "var(--info)" },
   ];
 
@@ -143,6 +161,37 @@ export function Duplicates() {
         )}
         {tab === "similar" && <div className="callout callout--info" style={{ flex: 1 }}><Info /><div>Ta sama strona i tytuł, ale inny adres (np. inna podstrona). Sprawdź, czy potrzebujesz obu – usuń zbędne ikoną kosza.</div></div>}
       </div>
+
+      {tab === "missing" && deleted.length > 0 && (
+        <Card className="del-card">
+          <div className="del-card__head">
+            <Trash2 />
+            <div>
+              <div className="del-card__title">Usunięte w jednej przeglądarce ({num.format(deleted.length)})</div>
+              <div className="text-caption">Te strony usunąłeś w przeglądarce sam, a w pozostałych nadal są. Nie dodam ich tam z powrotem przy uzupełnianiu.</div>
+            </div>
+            <Button variant="accent" icon={<Trash2 />} onClick={() => setConfirmDelete(true)}>Usuń wszędzie ({num.format(deleted.length)})</Button>
+          </div>
+          <div className="del-list">
+            {deleted.slice(0, limit).map((p) => {
+              const s = sources.get(p.removal.sourceKey);
+              return (
+                <div key={`${p.removal.sourceKey}|${p.removal.urlKey}`} className="del-row">
+                  <span className="row__icon" style={{ background: `oklch(0.62 0.14 ${domainHue(p.domain)})` }}>{(p.domain[0] ?? "?").toUpperCase()}</span>
+                  <div className="dup-row__text">
+                    <span className="dup-row__title">{p.removal.title || p.domain}</span>
+                    <span className="dup-row__path">Usunięta w {s?.browserName ?? "przeglądarce"} {dateFmt.format(p.removal.removedAt)} · nadal w: {p.others.map((k) => sources.get(k)?.browserName ?? k).join(", ")}</span>
+                  </div>
+                  <Button variant="subtle" iconOnly icon={<ExternalLink />} aria-label="Otwórz stronę" onClick={() => void openExternal(p.removal.url)} />
+                  <Button variant="subtle" icon={<Undo2 />} onClick={() => void restore(p)} title={`Dodaj ją z powrotem w ${s?.browserName ?? "tej przeglądarce"}`}>Przywróć</Button>
+                  <Button icon={<Trash2 />} onClick={() => void deleteEverywhere([p])}>Usuń wszędzie</Button>
+                  <Button variant="subtle" iconOnly icon={<X />} aria-label="Ukryj" title="Ukryj – nic nie zmieniaj" onClick={() => void forgetRemoval(p.removal.sourceKey, p.removal.urlKey)} />
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       {tab === "missing" && (
         <>
@@ -212,6 +261,18 @@ export function Duplicates() {
           <Button onClick={() => setLimit((l) => l + PAGE)}>Pokaż więcej ({num.format(groups.length - limit)})</Button>
         </div>
       )}
+
+      <Dialog
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title="Usunąć te strony we wszystkich przeglądarkach?"
+        footer={<><Button onClick={() => setConfirmDelete(false)}>Anuluj</Button><Button variant="accent" icon={<Trash2 />} onClick={() => void deleteEverywhere(deleted)}>Usuń ({num.format(deleted.reduce((n, p) => n + p.copies.length, 0))})</Button></>}
+      >
+        <p className="text-secondary">
+          Usunę {num.format(deleted.reduce((n, p) => n + p.copies.length, 0))} zakładek z {num.format(deleted.length)} stron, które sam usunąłeś w jednej z przeglądarek.
+        </p>
+        <div className="callout callout--info"><Info /><div>Zmiana trafia na razie tylko do biblioteki Linkeepera – przeglądarki zmienią się przy synchronizacji, po automatycznej kopii zapasowej. Możesz to cofnąć (Ctrl+Z).</div></div>
+      </Dialog>
 
       <Dialog
         open={confirmFill}

@@ -7,7 +7,6 @@ export interface Route {
   label: string;
   icon: LucideIcon;
   section?: string;
-  phase?: number;
   description: string;
 }
 

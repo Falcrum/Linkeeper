@@ -3,9 +3,9 @@ import { Redo2, Undo2 } from "lucide-react";
 import { useEffect } from "react";
 import { useLibrary } from "../../lib/library";
 import { spring } from "../../lib/motion";
+import { plural } from "../../lib/format";
 import { Button, useToast } from "../ui";
 
-const plural = (n: number) => (n === 1 ? "zmiana" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "zmiany" : "zmian");
 
 /** Pływający pasek: ile zmian czeka na zapis do przeglądarek + cofnij / ponów. Obsługuje Ctrl+Z / Ctrl+Y. */
 export function ChangesBar({ onSync }: { onSync: () => void }) {
@@ -38,7 +38,7 @@ export function ChangesBar({ onSync }: { onSync: () => void }) {
         <motion.div className="changes" initial={{ opacity: 0, y: 24, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 24, scale: 0.95 }} transition={spring.bouncy}>
           {pending.length > 0 && <span className="changes__dot" />}
           <span>
-            {pending.length > 0 ? <><b className="tabular">{pending.length}</b> {plural(pending.length)} czeka na zapis do przeglądarek</> : "Brak niezapisanych zmian"}
+            {pending.length > 0 ? <><b className="tabular">{pending.length}</b> {plural(pending.length, "zmiana czeka", "zmiany czekają", "zmian czeka")} na zapis do przeglądarek</> : "Brak niezapisanych zmian"}
           </span>
           <Button variant="subtle" iconOnly icon={<Undo2 />} aria-label="Cofnij (Ctrl+Z)" title="Cofnij (Ctrl+Z)" disabled={!pending.length} onClick={async () => { const l = await undo(); if (l) toast.show({ text: `Cofnięto: ${l}` }); }} />
           <Button variant="subtle" iconOnly icon={<Redo2 />} aria-label="Ponów (Ctrl+Y)" title="Ponów (Ctrl+Y)" disabled={!canRedo} onClick={async () => { const l = await redo(); if (l) toast.show({ text: `Ponowiono: ${l}` }); }} />

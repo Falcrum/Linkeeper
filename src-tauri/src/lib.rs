@@ -7,6 +7,7 @@ mod linkcheck;
 mod model;
 mod ops;
 mod procs;
+mod removals;
 mod scan;
 mod urlnorm;
 mod writeback;
@@ -83,7 +84,7 @@ async fn scan_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>) ->
             let _ = app.emit("scan-progress", p);
         });
         let mut conn = library::open(&db)?;
-        library::replace_all(&mut conn, &lib)?;
+        library::store_scan(&mut conn, &lib)?;
 
         let last = backup::list(&backups)?.first().map(|b| b.created_at).unwrap_or(0);
         if model::now_ms() - last > AUTO_BACKUP_EVERY_MS {
@@ -281,7 +282,7 @@ fn launch_browsers(browsers: Vec<String>) {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct PlanItem {
     key: String,
@@ -302,6 +303,8 @@ struct PlanItem {
     extension: bool,
     /// Zmiany dla tego profilu czekają już na rozszerzenie.
     queued: bool,
+    /// Profil ma synchronizację zakładek z kontem – zapis prosto do pliku zostanie cofnięty.
+    account_sync: bool,
 }
 
 #[derive(Serialize)]
@@ -347,6 +350,7 @@ fn build_plan(db: &std::path::Path) -> anyhow::Result<(SyncPlan, std::collection
                 found: profiles.iter().any(|p| &p.key() == key),
                 extension: seen.contains_key(key) && bridge::supports(s.engine),
                 queued: queued.contains(key),
+                account_sync: s.engine == model::Engine::Chromium && browsers::chromium::account_sync(std::path::Path::new(&s.bookmarks_path)),
             })
         })
         .collect();
@@ -391,13 +395,22 @@ struct WriteReport {
 
 /// Zapisuje oczekujące zmiany do przeglądarek: kopia zapasowa → zapis → ponowny skan.
 #[tauri::command]
-async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>, via_extension: Option<Vec<String>>) -> CmdResult<WriteReport> {
+async fn write_to_browsers(
+    app: tauri::AppHandle,
+    paths: tauri::State<'_, Paths>,
+    via_extension: Option<Vec<String>>,
+    skip: Option<Vec<String>>,
+) -> CmdResult<WriteReport> {
     let (db, root) = (paths.db.clone(), paths.backups.clone());
     let via: std::collections::HashSet<String> = via_extension.unwrap_or_default().into_iter().collect();
+    let skip: std::collections::HashSet<String> = skip.unwrap_or_default().into_iter().collect();
     blocking(move || {
-        let (plan, changes) = build_plan(&db)?;
+        let (mut plan, changes) = build_plan(&db)?;
+        // Profile pominięte przez użytkownika: ich zmiany czekają dalej (historia nie jest oznaczana jako zapisana).
+        let skipped: Vec<PlanItem> = plan.items.iter().filter(|i| skip.contains(&i.key)).cloned().collect();
+        plan.items.retain(|i| !skip.contains(&i.key));
         if plan.items.is_empty() {
-            anyhow::bail!("Brak zmian do zapisania.");
+            anyhow::bail!(if skipped.is_empty() { "Brak zmian do zapisania." } else { "Wszystkie profile ze zmianami są pominięte." });
         }
         let via_ext = |i: &PlanItem| i.extension && via.contains(&i.key);
         let running: Vec<String> = plan.items.iter().filter(|i| i.running && !via_ext(i)).map(|i| i.browser_name.clone()).collect();
@@ -409,6 +422,16 @@ async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>
         let profiles: Vec<_> = browsers::discover().into_iter().filter(|p| changes.contains_key(&p.key())).collect();
         if profiles.is_empty() {
             anyhow::bail!("Nie znalazłem na dysku żadnego z profili do zapisania – zeskanuj przeglądarki ponownie.");
+        }
+
+        // Zapamiętujemy, co usuwamy sami – żeby przy kolejnym skanie nie uznać tego za usunięte ręcznie.
+        {
+            let conn = library::open(&db)?;
+            let (_, base) = library::load_scan(&conn)?;
+            let after = ops::apply(base.clone(), &library::load_ops(&conn)?);
+            let keys: std::collections::HashSet<&str> = plan.items.iter().map(|i| i.key.as_str()).collect();
+            let pick = |ns: &[model::Node]| ns.iter().filter(|n| keys.contains(n.source.as_str())).cloned().collect::<Vec<_>>();
+            removals::note_own(&conn, &pick(&base), &pick(&after))?;
         }
 
         // Kopia PRZED jakąkolwiek zmianą. Bez niej nie zapisujemy niczego.
@@ -478,10 +501,27 @@ async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>
 
         // Zmiany w kolejce rozszerzenia nie są jeszcze w przeglądarce – historia zostaje „do zapisu”,
         // a po ich zastosowaniu `build_plan` sam ją uporządkuje.
+        for item in &skipped {
+            results.push(WriteResult {
+                key: item.key.clone(),
+                browser_name: item.browser_name.clone(),
+                profile_name: item.profile_name.clone(),
+                ok: false,
+                error: Some("pominięto – zmiany czekają na zapis".into()),
+                removed: 0,
+                updated: 0,
+                renamed: 0,
+                moved: 0,
+                folders_created: 0,
+                added: 0,
+                skipped_urls: 0,
+                queued: false,
+            });
+        }
         let all_ok = results.iter().all(|r| r.ok && r.skipped_urls == 0 && !r.queued);
         let lib = scan::scan_all(|_| {});
         let mut conn = library::open(&db)?;
-        library::replace_all(&mut conn, &lib)?;
+        library::store_scan(&mut conn, &lib)?;
         if all_ok {
             library::mark_synced(&conn)?;
         }
@@ -624,6 +664,18 @@ fn save_text_file(app: tauri::AppHandle, name: String, content: String) -> CmdRe
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Usuwa wpis o zakładce usuniętej w przeglądarce (użytkownik nie chce jej już widzieć).
+#[tauri::command]
+async fn forget_removal(source_key: String, url_key: String, paths: tauri::State<'_, Paths>) -> CmdResult<Library> {
+    let db = paths.db.clone();
+    blocking(move || {
+        let conn = library::open(&db)?;
+        removals::forget(&conn, &source_key, &url_key)?;
+        library::load(&conn)
+    })
+    .await
+}
+
 /// Otwiera Eksplorator z zaznaczonym plikiem.
 #[tauri::command]
 fn reveal_file(path: String) -> CmdResult<()> {
@@ -684,6 +736,7 @@ pub fn run() {
             app_info,
             save_text_file,
             reveal_file,
+            forget_removal,
             get_library,
             scan_browsers,
             apply_op,

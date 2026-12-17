@@ -28,3 +28,9 @@
 .palette__enter { margin-left: auto; width: 14px; height: 14px; color: var(--fg-3); flex: none; }
 .palette__sel { position: absolute; inset: 0; z-index: -1; border-radius: var(--r-md); background: var(--bg-subtle-hover); }
 .palette__empty { padding: var(--sp-6); text-align: center; color: var(--fg-3); }
+
+.palette__group { padding: var(--sp-2) var(--sp-3) 4px; font-size: 12px; font-weight: 600; color: var(--fg-3); }
+.palette__label--page { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+.palette__tiles { display: flex; gap: 3px; flex: none; margin-left: auto; }
+.palette__tiles + .palette__enter { margin-left: var(--sp-2); }
+.tile--xs { width: 16px; height: 16px; font-size: 9px; border-radius: 4px; }
