@@ -1,16 +1,18 @@
 import { AnimatePresence, motion } from "motion/react";
 import { openExternal } from "../lib/tauri";
-import { Check, Combine, Copy, ExternalLink, GitMerge, Info, Layers, ScanSearch, Sparkles, Trash2 } from "lucide-react";
+import { Check, Combine, Copy, CopyPlus, ExternalLink, GitMerge, Info, Layers, ScanSearch, Sparkles, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, Button, Card, Dialog, useToast } from "../components/ui";
 import { browserMeta, domainHue } from "../lib/browsers";
-import { analyze, removalFor, type DupGroup } from "../lib/duplicates";
+import { addItemsFor, analyze, missingPages, removalFor, type DupGroup, type MissingPage } from "../lib/duplicates";
 import { useLibrary } from "../lib/library";
 import { spring } from "../lib/motion";
 import type { Source } from "../lib/types";
 import "./duplicates.css";
 
-type Tab = "same" | "cross" | "similar";
+type Tab = "same" | "missing" | "similar";
+const EXCLUDED_KEY = "linkeeper.missing.excluded";
+const loadExcluded = (): string[] => { try { return JSON.parse(localStorage.getItem(EXCLUDED_KEY) ?? "[]"); } catch { return []; } };
 const PAGE = 30;
 const dateFmt = new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "short", year: "numeric" });
 const num = new Intl.NumberFormat("pl-PL");
@@ -21,11 +23,26 @@ export function Duplicates() {
   const [tab, setTab] = useState<Tab>("same");
   const [limit, setLimit] = useState(PAGE);
   const [confirmAll, setConfirmAll] = useState(false);
+  const [confirmFill, setConfirmFill] = useState(false);
+  /** Profile pominięte przy uzupełnianiu (np. stary profil, którego nie chcesz zmieniać). */
+  const [excluded, setExcluded] = useState<string[]>(loadExcluded);
+  const toggleSource = (key: string) => setExcluded((xs) => {
+    const next = xs.includes(key) ? xs.filter((x) => x !== key) : [...xs, key];
+    localStorage.setItem(EXCLUDED_KEY, JSON.stringify(next));
+    return next;
+  });
   /** Wybrany przez użytkownika „zostaje” – per grupa, per profil. */
   const [keepers, setKeepers] = useState<Record<string, Record<string, string>>>({});
 
   const analysis = useMemo(() => (library ? analyze(library, index.byId) : null), [library, index]);
   const sources = useMemo(() => new Map(library?.sources.map((s) => [s.key, s]) ?? []), [library]);
+  const included = useMemo(() => (library?.sources ?? []).filter((s) => !s.error && !excluded.includes(s.key)).map((s) => s.key), [library, excluded]);
+  const missing = useMemo(() => (library ? missingPages(library, index.byId, included) : []), [library, index, included]);
+  const lacking = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of missing) for (const s of p.missing) m.set(s, (m.get(s) ?? 0) + 1);
+    return m;
+  }, [missing]);
 
   if (!library || !analysis) {
     return (
@@ -40,7 +57,8 @@ export function Duplicates() {
     );
   }
 
-  const groups = analysis[tab];
+  const groups = tab === "missing" ? [] : analysis[tab];
+  const toAdd = missing.reduce((n, p) => n + p.missing.length, 0);
   const undoToast = (text: string) =>
     toast.show({ text, actionLabel: "Cofnij", onAction: async () => { const l = await undo(); if (l) toast.show({ text: `Cofnięto: ${l}` }); } });
 
@@ -58,6 +76,18 @@ export function Duplicates() {
     undoToast(`Usunięto ${num.format(ids.length)} zbędnych kopii`);
   };
 
+  const addPages = async (pages: MissingPage[], label: string) => {
+    const items = addItemsFor(pages);
+    if (!items.length) return;
+    await apply(label, { type: "add", items });
+    undoToast(`Dodano ${num.format(items.length)} ${items.length === 1 ? "zakładkę" : "zakładek"}`);
+  };
+
+  const fillAll = async () => {
+    setConfirmFill(false);
+    await addPages(missing, `Uzupełniono brakujące zakładki (+${toAdd})`);
+  };
+
   const removeOne = async (id: string, title: string) => {
     await apply(`Usunięto „${title}”`, { type: "remove", ids: [id] });
     undoToast(`Usunięto „${title}”`);
@@ -65,7 +95,7 @@ export function Duplicates() {
 
   const tabs: { id: Tab; label: string; value: number; hint: string; icon: typeof Copy; color: string }[] = [
     { id: "same", label: "W tej samej przeglądarce", value: analysis.removable, hint: `${analysis.same.length} stron zapisanych kilka razy`, icon: Copy, color: "var(--warning)" },
-    { id: "cross", label: "W kilku przeglądarkach", value: analysis.cross.length, hint: "połączą się przy synchronizacji", icon: Layers, color: "var(--accent)" },
+    { id: "missing", label: "Brakuje w niektórych", value: missing.length, hint: "stron, których nie ma we wszystkich przeglądarkach", icon: Layers, color: "var(--accent)" },
     { id: "similar", label: "Podobne", value: analysis.similar.length, hint: "ten sam tytuł, inny adres", icon: Sparkles, color: "var(--info)" },
   ];
 
@@ -92,11 +122,58 @@ export function Duplicates() {
             <Button variant="accent" icon={<GitMerge />} disabled={!analysis.removable} onClick={() => setConfirmAll(true)}>Scal wszystkie ({num.format(analysis.removable)})</Button>
           </>
         )}
-        {tab === "cross" && <div className="callout callout--info" style={{ flex: 1 }}><Info /><div>To nie są błędy – ta sama strona jest w kilku przeglądarkach. Gdy w fazie synchronizacji wybierzesz wspólną bibliotekę, staną się jedną zakładką. Możesz też usunąć ją ręcznie z wybranej przeglądarki.</div></div>}
+        {tab === "missing" && (
+          <>
+            <div className="miss-sources">
+              <span className="text-secondary">Uzupełniaj w:</span>
+              {library.sources.filter((s) => !s.error).map((s) => {
+                const on = !excluded.includes(s.key);
+                const m = browserMeta(s.browser);
+                return (
+                  <button key={s.key} className={`miss-chip ${on ? "miss-chip--on" : ""}`} aria-pressed={on} onClick={() => toggleSource(s.key)} title={on ? "Kliknij, żeby pominąć ten profil" : "Kliknij, żeby uwzględnić ten profil"}>
+                    <span className="tile tile--sm" style={{ background: m.color }}>{m.short}</span>
+                    <span>{s.browserName}{library.sources.filter((x) => x.browser === s.browser).length > 1 ? ` · ${s.profileName}` : ""}</span>
+                    {on && (lacking.get(s.key) ?? 0) > 0 && <Badge tone="accent">+{num.format(lacking.get(s.key)!)}</Badge>}
+                  </button>
+                );
+              })}
+            </div>
+            <Button variant="accent" icon={<CopyPlus />} disabled={!toAdd} onClick={() => setConfirmFill(true)}>Uzupełnij wszystkie ({num.format(toAdd)})</Button>
+          </>
+        )}
         {tab === "similar" && <div className="callout callout--info" style={{ flex: 1 }}><Info /><div>Ta sama strona i tytuł, ale inny adres (np. inna podstrona). Sprawdź, czy potrzebujesz obu – usuń zbędne ikoną kosza.</div></div>}
       </div>
 
-      {groups.length === 0 && (
+      {tab === "missing" && (
+        <>
+          {missing.length === 0 ? (
+            <Card className="soon">
+              <div>
+                <motion.div className="soon__icon" initial={{ scale: 0.6 }} animate={{ scale: 1 }} transition={spring.bouncy}><Check /></motion.div>
+                <h2 className="soon__title">Wszystkie przeglądarki mają te same strony</h2>
+                <p className="soon__desc">{included.length < 2 ? "Wybierz co najmniej dwa profile do porównania." : "Żadnej strony nie brakuje w wybranych profilach."}</p>
+              </div>
+            </Card>
+          ) : (
+            <div className="dup-list">
+              <AnimatePresence initial={false} mode="popLayout">
+                {missing.slice(0, limit).map((p) => (
+                  <motion.div key={p.key} layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.18 } }} transition={spring.gentle}>
+                    <MissingCard page={p} sources={sources} onAdd={() => addPages([p], `Dodano „${p.title}” do ${p.missing.length} ${p.missing.length === 1 ? "profilu" : "profili"}`)} />
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </div>
+          )}
+          {missing.length > limit && (
+            <div style={{ display: "flex", justifyContent: "center", marginTop: 16 }}>
+              <Button onClick={() => setLimit((l) => l + PAGE)}>Pokaż więcej ({num.format(missing.length - limit)})</Button>
+            </div>
+          )}
+        </>
+      )}
+
+      {tab !== "missing" && groups.length === 0 && (
         <Card className="soon">
           <div>
             <motion.div className="soon__icon" initial={{ scale: 0.6 }} animate={{ scale: 1 }} transition={spring.bouncy}><Check /></motion.div>
@@ -135,6 +212,18 @@ export function Duplicates() {
           <Button onClick={() => setLimit((l) => l + PAGE)}>Pokaż więcej ({num.format(groups.length - limit)})</Button>
         </div>
       )}
+
+      <Dialog
+        open={confirmFill}
+        onClose={() => setConfirmFill(false)}
+        title="Uzupełnić brakujące zakładki?"
+        footer={<><Button onClick={() => setConfirmFill(false)}>Anuluj</Button><Button variant="accent" icon={<CopyPlus />} onClick={fillAll}>Dodaj ({num.format(toAdd)})</Button></>}
+      >
+        <p className="text-secondary">
+          Dodam {num.format(toAdd)} zakładek, tak żeby każda z {num.format(missing.length)} stron była we wszystkich wybranych profilach. Trafią do folderów o tych samych nazwach co w przeglądarce, z której pochodzą – brakujące foldery utworzę.
+        </p>
+        <div className="callout callout--info"><Info /><div>Zmiana trafia na razie tylko do biblioteki Linkeepera – przeglądarki zmienią się dopiero przy synchronizacji, po automatycznej kopii zapasowej. Możesz to cofnąć (Ctrl+Z). Profil, którego nie chcesz zmieniać, odznacz na liście „Uzupełniaj w”.</div></div>
+      </Dialog>
 
       <Dialog
         open={confirmAll}
@@ -211,6 +300,32 @@ function GroupCard({ group, tab, sources, keepers, onKeep, onMerge, onRemoveOne 
             </motion.div>
           );
         })}
+      </div>
+    </Card>
+  );
+}
+
+function MissingCard({ page, sources, onAdd }: { page: MissingPage; sources: Map<string, Source>; onAdd: () => void }) {
+  const hue = domainHue(page.domain);
+  const tile = (key: string, dim: boolean) => {
+    const s = sources.get(key);
+    const m = browserMeta(s?.browser ?? "");
+    return <span key={key} className={`tile tile--sm ${dim ? "tile--missing" : ""}`} style={{ background: dim ? undefined : m.color }} title={`${s?.browserName} · ${s?.profileName}${dim ? " – brakuje" : ""}`}>{m.short}</span>;
+  };
+  return (
+    <Card className="dup">
+      <div className="dup__head">
+        <span className="row__icon" style={{ background: `oklch(0.62 0.14 ${hue})` }}>{(page.domain[0] ?? "?").toUpperCase()}</span>
+        <div className="dup__title">
+          <div>{page.title}</div>
+          <div className="text-caption">{page.domain}{page.path.length ? ` · ${page.path.join(" › ")}` : ""}</div>
+        </div>
+        <div className="miss-tiles" aria-label={`Jest w ${page.present.length}, brakuje w ${page.missing.length}`}>
+          {page.present.map((k) => tile(k, false))}
+          {page.missing.map((k) => tile(k, true))}
+        </div>
+        <Button variant="subtle" iconOnly icon={<ExternalLink />} aria-label="Otwórz stronę" onClick={() => void openExternal(page.url)} />
+        <Button icon={<CopyPlus />} onClick={onAdd}>Dodaj</Button>
       </div>
     </Card>
   );

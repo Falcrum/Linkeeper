@@ -6,7 +6,7 @@
  * - `similar` – ta sama domena i tytuł, ale inny adres → do decyzji użytkownika.
  */
 import { domainOf } from "./browsers";
-import type { BNode, Library } from "./types";
+import type { AddItem, BNode, Library } from "./types";
 
 export interface Occurrence {
   node: BNode;
@@ -168,4 +168,72 @@ export function countRedundant(nodes: BNode[]): number {
     else seen.add(k);
   }
   return n;
+}
+
+/** Strona, której brakuje w części profili. */
+export interface MissingPage {
+  key: string;
+  title: string;
+  domain: string;
+  url: string;
+  /** Profile, które ją mają. */
+  present: string[];
+  /** Profile (z wybranych), którym jej brakuje. */
+  missing: string[];
+  /** Gdzie leży w profilu-wzorcu: rodzaj folderu głównego i ścieżka folderów pod nim. */
+  root: string;
+  path: string[];
+}
+
+/** Rodzaj folderu głównego i ścieżka pod nim (bez nazwy folderu głównego). */
+export function placement(n: BNode, byId: Map<string, BNode>): { root: string; path: string[] } {
+  const chain: BNode[] = [];
+  let cur = n.parentId ? byId.get(n.parentId) : undefined;
+  while (cur) {
+    chain.unshift(cur);
+    cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+  }
+  const top = chain.shift();
+  const root = top?.root ?? "other";
+  // Szybkie wybieranie Opery: w innych przeglądarkach trafia do „Inne zakładki › Szybkie wybieranie”.
+  if (root === "speeddial") return { root: "other", path: ["Szybkie wybieranie", ...chain.slice(1).map((f) => f.title)] };
+  return { root, path: chain.map((f) => f.title) };
+}
+
+/**
+ * Strony, których brakuje w niektórych z wybranych profili. Wzorcem (tytuł, folder) jest kopia
+ * z najlepszym tytułem – ta sama, którą zostawia scalanie duplikatów.
+ */
+export function missingPages(lib: Library, byId: Map<string, BNode>, included: string[]): MissingPage[] {
+  const inc = new Set(included);
+  if (inc.size < 2) return [];
+  const byKey = new Map<string, BNode[]>();
+  for (const n of lib.nodes) {
+    if (n.kind !== "url" || !n.urlKey || !n.url || !inc.has(n.source)) continue;
+    const arr = byKey.get(n.urlKey);
+    if (arr) arr.push(n);
+    else byKey.set(n.urlKey, [n]);
+  }
+  const out: MissingPage[] = [];
+  for (const [key, nodes] of byKey) {
+    const present = [...new Set(nodes.map((n) => n.source))];
+    if (present.length === inc.size) continue;
+    const best = pickKeeper(nodes.map((node) => ({ node, path: [] }))).node;
+    const { root, path } = placement(best, byId);
+    out.push({
+      key,
+      title: best.title || domainOf(best.url),
+      domain: domainOf(best.url),
+      url: best.url!,
+      present,
+      missing: included.filter((s) => !present.includes(s)),
+      root,
+      path,
+    });
+  }
+  return out.sort((a, b) => b.present.length - a.present.length || a.title.localeCompare(b.title, "pl"));
+}
+
+export function addItemsFor(pages: MissingPage[]): AddItem[] {
+  return pages.flatMap((p) => p.missing.map((source) => ({ source, root: p.root, path: p.path, title: p.title, url: p.url })));
 }

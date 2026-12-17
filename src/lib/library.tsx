@@ -93,7 +93,7 @@ function demoPlan(): SyncPlan {
     let it = per.get(key);
     if (!it) {
       const s = demoBase!.sources.find((x) => x.key === key)!;
-      it = { key, browser: s.browser, browserName: s.browserName, profileName: s.profileName, removedUrls: 0, removedFolders: 0, updatedUrls: 0, renamed: 0, moved: 0, newFolders: 0, running: demoRunning.has(s.browser), found: true, extension: demoExtension.has(s.browser), queued: false };
+      it = { key, browser: s.browser, browserName: s.browserName, profileName: s.profileName, removedUrls: 0, removedFolders: 0, updatedUrls: 0, renamed: 0, moved: 0, newFolders: 0, added: 0, running: demoRunning.has(s.browser), found: true, extension: demoExtension.has(s.browser), queued: false };
       per.set(key, it);
     }
     return it;
@@ -109,7 +109,10 @@ function demoPlan(): SyncPlan {
     if (a.title !== n.title) item(n.source).renamed++;
     if (a.parentId !== n.parentId) item(n.source).moved++;
   }
-  for (const n of after) if (n.id.includes(`/${NEW_PREFIX}`)) item(n.source).newFolders++;
+  for (const n of after) if (n.id.includes(`/${NEW_PREFIX}`)) {
+    if (n.kind === "url") item(n.source).added++;
+    else item(n.source).newFolders++;
+  }
   return { items: [...per.values()], pendingOps: pendingOps.length };
 }
 
@@ -234,13 +237,13 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     const plan = demoPlan();
     if (!demoBase || !plan.items.length) throw "Brak zmian do zapisania.";
     await sleep(1400);
-    plan.items.filter((i) => viaExtension.includes(i.key) && i.extension).forEach((i) => demoQueue(i.key, i.removedUrls + i.renamed + i.moved + i.updatedUrls + i.newFolders));
+    plan.items.filter((i) => viaExtension.includes(i.key) && i.extension).forEach((i) => demoQueue(i.key, i.removedUrls + i.renamed + i.moved + i.updatedUrls + i.newFolders + i.added));
     demoBase = { ...demoBase, nodes: applyOps(demoBase.nodes, demoOps) };
     demoOps = demoOps.map((o) => (!o.undone && !o.synced ? { ...o, synced: true } : o));
     const lib = demoAssemble();
     setLibrary(lib);
     return {
-      results: plan.items.map((i) => ({ key: i.key, browserName: i.browserName, profileName: i.profileName, ok: true, error: null, removed: i.removedUrls, updated: i.updatedUrls, renamed: i.renamed, moved: i.moved, foldersCreated: i.newFolders, skippedUrls: 0, queued: viaExtension.includes(i.key) && i.extension })),
+      results: plan.items.map((i) => ({ key: i.key, browserName: i.browserName, profileName: i.profileName, ok: true, error: null, removed: i.removedUrls, updated: i.updatedUrls, renamed: i.renamed, moved: i.moved, foldersCreated: i.newFolders, added: i.added, skippedUrls: 0, queued: viaExtension.includes(i.key) && i.extension })),
       backupId: `${Date.now()}-before-write`,
       synced: !plan.items.some((i) => viaExtension.includes(i.key) && i.extension),
       library: lib,

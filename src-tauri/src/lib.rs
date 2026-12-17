@@ -294,6 +294,7 @@ struct PlanItem {
     renamed: usize,
     moved: usize,
     new_folders: usize,
+    added: usize,
     running: bool,
     /// Profil nadal istnieje na dysku.
     found: bool,
@@ -341,6 +342,7 @@ fn build_plan(db: &std::path::Path) -> anyhow::Result<(SyncPlan, std::collection
                 renamed: c.set_title.len(),
                 moved: c.moves.len(),
                 new_folders: c.new_folders.len(),
+                added: c.new_urls.len(),
                 running: running.iter().any(|r| r == &s.browser),
                 found: profiles.iter().any(|p| &p.key() == key),
                 extension: seen.contains_key(key) && bridge::supports(s.engine),
@@ -371,6 +373,7 @@ struct WriteResult {
     renamed: usize,
     moved: usize,
     folders_created: usize,
+    added: usize,
     skipped_urls: usize,
     /// Przekazane rozszerzeniu – zostanie zastosowane w ciągu ok. 30 s.
     queued: bool,
@@ -425,6 +428,7 @@ async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>
                 renamed: 0,
                 moved: 0,
                 folders_created: 0,
+                added: 0,
                 skipped_urls: 0,
                 queued: false,
             };
@@ -447,6 +451,7 @@ async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>
                         renamed: c.set_title.len(),
                         moved: c.moves.len(),
                         folders_created: c.new_folders.len(),
+                        added: c.new_urls.len(),
                         skipped_urls: 0,
                     })
                 }
@@ -463,6 +468,7 @@ async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>
                     res.renamed = a.renamed;
                     res.moved = a.moved;
                     res.folders_created = a.folders_created;
+                    res.added = a.added;
                     res.skipped_urls = a.skipped_urls;
                 }
                 Err(e) => res.error = Some(format!("{e:#}")),

@@ -28,6 +28,20 @@ pub enum Op {
         /// Usuń foldery, które po przeniesieniu zostały puste.
         prune_empty: bool,
     },
+    /// Dodaje zakładki, których brakuje w danym profilu (np. skopiowane z innej przeglądarki).
+    Add { items: Vec<AddItem> },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AddItem {
+    /// Klucz profilu docelowego.
+    pub source: String,
+    /// Rodzaj folderu głównego (`toolbar`, `other`…); gdy go brak w profilu – „Inne zakładki”.
+    pub root: String,
+    /// Ścieżka folderów pod folderem głównym (brakujące zostaną utworzone).
+    pub path: Vec<String>,
+    pub title: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -95,6 +109,7 @@ fn apply_one(mut nodes: Vec<Node>, op: &Op) -> Vec<Node> {
             nodes
         }
         Op::Organize { root, moves, prune_empty } => organize(nodes, root, moves, *prune_empty),
+        Op::Add { items } => add_items(nodes, items),
     }
 }
 
@@ -124,6 +139,85 @@ fn remove_subtrees(nodes: Vec<Node>, removed: HashSet<&str>) -> Vec<Node> {
 fn target_root<'a>(nodes: &'a [Node], source: &str, want: &str) -> Option<&'a Node> {
     let order: &[&str] = if want == "other" { &["other", "unsorted", "menu", "toolbar"] } else { &["toolbar", "other", "unsorted", "menu"] };
     order.iter().find_map(|r| nodes.iter().find(|n| n.source == source && n.parent_id.is_none() && n.root.as_deref() == Some(*r)))
+}
+
+/// Dodaje brakujące zakładki. Jeśli profil ma już stronę o tym samym adresie (gdziekolwiek),
+/// pomijamy ją – dodawanie nigdy nie tworzy duplikatów.
+fn add_items(mut nodes: Vec<Node>, items: &[AddItem]) -> Vec<Node> {
+    let mut next_pos: HashMap<String, u32> = HashMap::new();
+    for n in &nodes {
+        if let Some(p) = &n.parent_id {
+            let e = next_pos.entry(p.clone()).or_insert(0);
+            *e = (*e).max(n.position + 1);
+        }
+    }
+    let mut folder_by_name: HashMap<(String, String), String> = HashMap::new();
+    for n in nodes.iter().filter(|n| n.kind == NodeKind::Folder) {
+        if let Some(p) = &n.parent_id {
+            folder_by_name.entry((p.clone(), n.title.trim().to_lowercase())).or_insert_with(|| n.id.clone());
+        }
+    }
+    let mut present: HashSet<(String, String)> =
+        nodes.iter().filter_map(|n| Some((n.source.clone(), n.url_key.clone().or_else(|| n.url.clone())?))).collect();
+    let mut created: Vec<Node> = Vec::new();
+
+    for it in items {
+        let key = crate::urlnorm::url_key(&it.url).unwrap_or_else(|| it.url.clone());
+        if present.contains(&(it.source.clone(), key.clone())) {
+            continue;
+        }
+        let want = if it.root == "toolbar" { "toolbar" } else { "other" };
+        let root_id = nodes
+            .iter()
+            .find(|n| n.source == it.source && n.parent_id.is_none() && n.root.as_deref() == Some(it.root.as_str()))
+            .or_else(|| target_root(&nodes, &it.source, want))
+            .map(|n| n.id.clone());
+        let Some(mut parent) = root_id else { continue };
+        let mut so_far = String::new();
+        for seg in it.path.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            so_far = if so_far.is_empty() { seg.to_string() } else { format!("{so_far}/{seg}") };
+            let fkey = (parent.clone(), seg.to_lowercase());
+            parent = match folder_by_name.get(&fkey) {
+                Some(id) => id.clone(),
+                None => {
+                    let id = format!("{}/{NEW_PREFIX}{}:{so_far}", it.source, it.root);
+                    let pos = next_pos.entry(parent.clone()).or_insert(0);
+                    created.push(Node {
+                        id: id.clone(),
+                        source: it.source.clone(),
+                        parent_id: Some(parent.clone()),
+                        kind: NodeKind::Folder,
+                        title: seg.to_string(),
+                        url: None,
+                        url_key: None,
+                        date_added: Some(crate::model::now_ms()),
+                        position: *pos,
+                        root: None,
+                    });
+                    *pos += 1;
+                    folder_by_name.insert(fkey, id.clone());
+                    id
+                }
+            };
+        }
+        let pos = next_pos.entry(parent.clone()).or_insert(0);
+        created.push(Node {
+            id: format!("{}/{NEW_PREFIX}url:{key}", it.source),
+            source: it.source.clone(),
+            parent_id: Some(parent),
+            kind: NodeKind::Url,
+            title: it.title.clone(),
+            url: Some(it.url.clone()),
+            url_key: crate::urlnorm::url_key(&it.url),
+            date_added: Some(crate::model::now_ms()),
+            position: *pos,
+            root: None,
+        });
+        *pos += 1;
+        present.insert((it.source.clone(), key));
+    }
+    nodes.extend(created);
+    nodes
 }
 
 fn organize(mut nodes: Vec<Node>, root: &str, moves: &[MoveTo], prune_empty: bool) -> Vec<Node> {
@@ -353,5 +447,29 @@ mod tests {
         let v = serde_json::to_value(&o).unwrap();
         assert_eq!(v["type"], "organize");
         assert_eq!(v["pruneEmpty"], true);
+    }
+
+    #[test]
+    fn add_creates_missing_folders_and_skips_pages_already_there() {
+        let base = nodes();
+        let src = base[0].source.clone();
+        let existing_url = base.iter().find(|n| n.url.is_some()).unwrap().url.clone().unwrap();
+        let items = vec![
+            AddItem { source: src.clone(), root: "toolbar".into(), path: vec!["Zakupy".into(), "Elektronika".into()], title: "Media Expert".into(), url: "https://www.mediaexpert.pl/".into() },
+            AddItem { source: src.clone(), root: "toolbar".into(), path: vec!["Zakupy".into()], title: "Duplikat".into(), url: existing_url },
+            AddItem { source: src.clone(), root: "speeddial".into(), path: vec![], title: "Allegro".into(), url: "https://allegro.pl/".into() },
+        ];
+        let rec = op(Op::Add { items });
+        let after = apply(base.clone(), &[rec.clone()]);
+        assert_eq!(after.len(), base.len() + 4, "2 foldery + 2 zakładki, bez duplikatu");
+        let me = after.iter().find(|n| n.title == "Media Expert").unwrap();
+        let elektronika = after.iter().find(|n| n.title == "Elektronika").unwrap();
+        assert_eq!(me.parent_id.as_deref(), Some(elektronika.id.as_str()));
+        // Brak Szybkiego wybierania w profilu → „Inne zakładki”.
+        let allegro = after.iter().find(|n| n.title == "Allegro").unwrap();
+        let parent = after.iter().find(|n| Some(n.id.as_str()) == allegro.parent_id.as_deref()).unwrap();
+        assert_eq!(parent.root.as_deref(), Some("other"));
+        // Ponowne nałożenie na wynik nic nie dodaje.
+        assert_eq!(apply(after.clone(), &[rec]).len(), after.len());
     }
 }

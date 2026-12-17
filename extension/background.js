@@ -97,6 +97,12 @@ async function applyJob(job) {
           tmp.set(a.tmp, same ? same.id : (await api.bookmarks.create({ parentId, title: a.title })).id);
           break;
         }
+        case "add": {
+          const parentId = resolve(a.parent);
+          const kids = await api.bookmarks.getChildren(parentId);
+          if (!kids.some((k) => k.url === a.url)) await api.bookmarks.create({ parentId, title: a.title, url: a.url });
+          break;
+        }
         case "move": {
           const parentId = resolve(a.parent);
           const [n] = await api.bookmarks.get(a.id);

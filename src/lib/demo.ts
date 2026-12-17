@@ -1,3 +1,4 @@
+import { urlKey } from "./ops";
 import { countRedundant } from "./duplicates";
 /**
  * Dane przykładowe – używane tylko w podglądzie w zwykłej przeglądarce (npm run dev),
@@ -43,12 +44,7 @@ const news: [string, string][] = [
 ];
 
 function key(url: string) {
-  try {
-    const u = new URL(url);
-    return u.hostname.replace(/^www\./, "") + u.pathname.replace(/\/$/, "");
-  } catch {
-    return null;
-  }
+  return urlKey(url);
 }
 
 function build(src: Source, tree: Record<string, [string, string][]>, extra: [string, string][]): BNode[] {

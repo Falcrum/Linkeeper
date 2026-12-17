@@ -1,6 +1,6 @@
 /** Odpowiednik `ops::apply` z Rusta – używany tylko w podglądzie w przeglądarce. */
 import { applyRemovals } from "./duplicates";
-import type { BNode, Op, OpRecord } from "./types";
+import type { AddItem, BNode, Op, OpRecord } from "./types";
 
 export const NEW_PREFIX = "new:";
 
@@ -9,6 +9,8 @@ export function urlKey(raw: string): string | null {
   try {
     const u = new URL(raw);
     if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    // Parametry śledzące (utm_*, fbclid…) nie zmieniają strony – jak w `urlnorm::url_key`.
+    for (const k of [...u.searchParams.keys()]) if (/^(utm_|fbclid$|gclid$)/i.test(k)) u.searchParams.delete(k);
     return u.host.toLowerCase().replace(/^www\./, "") + u.pathname.replace(/\/+$/, "") + (u.search.length > 1 ? u.search : "");
   } catch {
     return null;
@@ -38,7 +40,47 @@ function applyOne(nodes: BNode[], op: Op): BNode[] {
     }
     case "organize":
       return organize(nodes, op.root, op.moves, op.pruneEmpty);
+    case "add":
+      return addItems(nodes, op.items);
   }
+}
+
+/** Odpowiednik `ops::add_items`: brakujące foldery są tworzone, strona już obecna w profilu jest pomijana. */
+function addItems(input: BNode[], items: AddItem[]): BNode[] {
+  const nodes = input.slice();
+  const nextPos = new Map<string, number>();
+  for (const n of nodes) if (n.parentId) nextPos.set(n.parentId, Math.max(nextPos.get(n.parentId) ?? 0, n.position + 1));
+  const take = (p: string) => { const v = nextPos.get(p) ?? 0; nextPos.set(p, v + 1); return v; };
+  const folderByName = new Map<string, string>();
+  for (const n of nodes) if (n.kind === "folder" && n.parentId) {
+    const k = `${n.parentId}\u0000${n.title.trim().toLowerCase()}`;
+    if (!folderByName.has(k)) folderByName.set(k, n.id);
+  }
+  const present = new Set(nodes.filter((n) => n.url).map((n) => `${n.source}\u0000${n.urlKey ?? n.url}`));
+  for (const it of items) {
+    const key = urlKey(it.url) ?? it.url;
+    if (present.has(`${it.source}\u0000${key}`)) continue;
+    const order = it.root === "toolbar" ? ROOT_ORDER.toolbar : ROOT_ORDER.other;
+    const rootNode = nodes.find((n) => n.source === it.source && !n.parentId && n.root === it.root)
+      ?? order.map((r) => nodes.find((n) => n.source === it.source && !n.parentId && n.root === r)).find(Boolean);
+    if (!rootNode) continue;
+    let parent = rootNode.id;
+    let soFar = "";
+    for (const seg of it.path.map((s) => s.trim()).filter(Boolean)) {
+      soFar = soFar ? `${soFar}/${seg}` : seg;
+      const k = `${parent}\u0000${seg.toLowerCase()}`;
+      let id = folderByName.get(k);
+      if (!id) {
+        id = `${it.source}/${NEW_PREFIX}${it.root}:${soFar}`;
+        nodes.push({ id, source: it.source, parentId: parent, kind: "folder", title: seg, url: null, urlKey: null, dateAdded: Date.now(), position: take(parent), root: null });
+        folderByName.set(k, id);
+      }
+      parent = id;
+    }
+    nodes.push({ id: `${it.source}/${NEW_PREFIX}url:${key}`, source: it.source, parentId: parent, kind: "url", title: it.title, url: it.url, urlKey: urlKey(it.url), dateAdded: Date.now(), position: take(parent), root: null });
+    present.add(`${it.source}\u0000${key}`);
+  }
+  return nodes;
 }
 
 const ROOT_ORDER = { toolbar: ["toolbar", "other", "unsorted", "menu"], other: ["other", "unsorted", "menu", "toolbar"] };

@@ -23,6 +23,13 @@ pub struct NewFolder {
     pub title: String,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewUrl {
+    pub parent: String,
+    pub title: String,
+    pub url: String,
+}
+
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Changes {
     /// Natywne id węzłów do usunięcia (tylko „najwyższe” – foldery znikają z zawartością).
@@ -35,13 +42,15 @@ pub struct Changes {
     pub new_folders: Vec<NewFolder>,
     /// (natywne id, natywne id nowego rodzica) – w kolejności docelowej.
     pub moves: Vec<(String, String)>,
+    /// Nowe zakładki (np. uzupełnione z innej przeglądarki).
+    pub new_urls: Vec<NewUrl>,
     pub removed_urls: usize,
     pub removed_folders: usize,
 }
 
 impl Changes {
     pub fn is_empty(&self) -> bool {
-        self.remove.is_empty() && self.set_url.is_empty() && self.set_title.is_empty() && self.new_folders.is_empty() && self.moves.is_empty()
+        self.remove.is_empty() && self.set_url.is_empty() && self.set_title.is_empty() && self.new_folders.is_empty() && self.moves.is_empty() && self.new_urls.is_empty()
     }
 }
 
@@ -85,11 +94,16 @@ pub fn diff(base: &[Node], ops: &[OpRecord]) -> BTreeMap<String, Changes> {
     }
 
     // Nowe foldery: rodzice przed dziećmi (krótsza ścieżka = wyżej).
-    let mut created: Vec<&Node> = after.iter().filter(|n| n.id.contains(&format!("/{NEW_PREFIX}"))).collect();
+    let new_marker = format!("/{NEW_PREFIX}");
+    let mut created: Vec<&Node> = after.iter().filter(|n| n.kind == NodeKind::Folder && n.id.contains(&new_marker)).collect();
     created.sort_by_key(|n| (n.id.matches('/').count(), n.position));
     for n in created {
         let Some(p) = &n.parent_id else { continue };
         out.entry(n.source.clone()).or_default().new_folders.push(NewFolder { id: native_id(n), parent: native(p, &n.source), title: n.title.clone() });
+    }
+    for n in after.iter().filter(|n| n.kind == NodeKind::Url && n.id.contains(&new_marker)) {
+        let (Some(p), Some(url)) = (&n.parent_id, &n.url) else { continue };
+        out.entry(n.source.clone()).or_default().new_urls.push(NewUrl { parent: native(p, &n.source), title: n.title.clone(), url: url.clone() });
     }
 
     // Przeniesienia: węzły ze skanu, które mają innego rodzica – w kolejności pozycji docelowej.
@@ -115,6 +129,7 @@ pub struct Applied {
     pub renamed: usize,
     pub moved: usize,
     pub folders_created: usize,
+    pub added: usize,
     /// Zmiany adresów, których nie dało się bezpiecznie zapisać (Firefox, patrz `url_hash`).
     pub skipped_urls: usize,
 }
@@ -257,6 +272,27 @@ pub fn apply_chromium(json_text: &str, ch: &Changes) -> Result<(String, Applied)
         kids.push(Value::Object(o));
         alias.insert(f.id.clone(), guid);
         done.folders_created += 1;
+    }
+
+    // 4b. Nowe zakładki – na koniec folderu; jeśli folder ma już ten adres, pomijamy.
+    for u in &ch.new_urls {
+        let parent = alias.get(&u.parent).cloned().unwrap_or_else(|| u.parent.clone());
+        let Some(kids) = roots.values_mut().find_map(|r| find_mut(r, &parent)).and_then(|p| p.get_mut("children")).and_then(Value::as_array_mut) else { continue };
+        if kids.iter().any(|k| k.get("url").and_then(Value::as_str) == Some(u.url.as_str())) {
+            continue;
+        }
+        let now = chromium_now();
+        let mut o = Map::new();
+        o.insert("date_added".into(), json!(now));
+        o.insert("date_last_used".into(), json!("0"));
+        o.insert("guid".into(), json!(uuid_v4()));
+        o.insert("id".into(), json!(next_id.to_string()));
+        o.insert("name".into(), json!(u.title));
+        o.insert("type".into(), json!("url"));
+        o.insert("url".into(), json!(u.url));
+        next_id += 1;
+        kids.push(Value::Object(o));
+        done.added += 1;
     }
 
     // 5. Wstaw przeniesione węzły na koniec nowych folderów.
@@ -485,6 +521,53 @@ pub fn apply_gecko(conn: &mut Connection, ch: &Changes) -> Result<Applied> {
             }
         };
         alias.insert(f.id.clone(), id);
+    }
+
+    // 2b. Nowe zakładki. Wymagają wpisu w moz_places – tylko gdy umiemy policzyć skrót adresu.
+    if !ch.new_urls.is_empty() {
+        let hash_ok = verify_url_hash(&tx);
+        for u in &ch.new_urls {
+            let parent = match alias.get(&u.parent) {
+                Some(id) => *id,
+                None => match row_id(&tx, &u.parent)? {
+                    Some((id, _)) => id,
+                    None => continue,
+                },
+            };
+            let exists: Option<i64> = tx
+                .query_row("SELECT b.id FROM moz_bookmarks b JOIN moz_places p ON p.id = b.fk WHERE b.parent = ?1 AND p.url = ?2", params![parent, u.url], |r| r.get(0))
+                .optional()?;
+            if exists.is_some() {
+                continue;
+            }
+            if !hash_ok {
+                done.skipped_urls += 1;
+                continue;
+            }
+            let place = find_or_insert_place(&tx, &u.url)?;
+            let pos = next_position(&tx, parent)?;
+            let mut cols = vec!["type", "fk", "parent", "position", "title", "dateAdded", "guid"];
+            let mut vals: Vec<rusqlite::types::Value> = vec![1i64.into(), place.into(), parent.into(), pos.into(), u.title.clone().into(), now_us.into(), new_guid().into()];
+            if modified {
+                cols.push("lastModified");
+                vals.push(now_us.into());
+            }
+            if sync_status {
+                cols.push("syncStatus");
+                vals.push(1i64.into());
+            }
+            if counter {
+                cols.push("syncChangeCounter");
+                vals.push(1i64.into());
+            }
+            let marks = vec!["?"; cols.len()].join(", ");
+            tx.execute(&format!("INSERT INTO moz_bookmarks ({}) VALUES ({marks})", cols.join(", ")), rusqlite::params_from_iter(vals))?;
+            if fc {
+                tx.execute("UPDATE moz_places SET foreign_count = foreign_count + 1 WHERE id = ?1", [place])?;
+            }
+            touch(&tx, parent)?;
+            done.added += 1;
+        }
     }
 
     // 3. Przeniesienia – na koniec folderu docelowego.
@@ -850,5 +933,32 @@ mod tests {
         // Idempotentnie: drugi raz nic nowego.
         let again = apply_gecko(&mut c, &ch).unwrap();
         assert_eq!((again.folders_created, again.moved, again.removed), (0, 0, 0));
+    }
+
+    #[test]
+    fn chromium_and_gecko_add_missing_bookmarks_once() {
+        let base = chromium::parse("c", CHROME).unwrap();
+        let items = vec![crate::ops::AddItem { source: "c".into(), root: "toolbar".into(), path: vec!["Zakupy".into()], title: "Allegro".into(), url: "https://allegro.pl/".into() }];
+        let ch = diff(&base, &[rec(Op::Add { items })]).remove("c").unwrap();
+        assert_eq!((ch.new_folders.len(), ch.new_urls.len()), (1, 1));
+        let (out, done) = apply_chromium(CHROME, &ch).unwrap();
+        assert_eq!((done.folders_created, done.added), (1, 1));
+        let after = chromium::parse("c", &out).unwrap();
+        let allegro = after.iter().find(|n| n.title == "Allegro").unwrap();
+        let zakupy = after.iter().find(|n| n.title == "Zakupy").unwrap();
+        assert_eq!(allegro.parent_id.as_deref(), Some(zakupy.id.as_str()));
+        let (_, again) = apply_chromium(&out, &ch).unwrap();
+        assert_eq!(again.added, 0, "ponowny zapis nie dubluje");
+
+        let mut c = firefox_db();
+        let ch = Changes { new_urls: vec![NewUrl { parent: "toolbar_____".into(), title: "Allegro".into(), url: "https://allegro.pl/".into() }], ..Default::default() };
+        let done = apply_gecko(&mut c, &ch).unwrap();
+        assert_eq!(done.added + done.skipped_urls, 1);
+        if done.added == 1 {
+            let n: i64 = c.query_row("SELECT COUNT(*) FROM moz_bookmarks b JOIN moz_places p ON p.id = b.fk WHERE p.url = 'https://allegro.pl/'", [], |r| r.get(0)).unwrap();
+            assert_eq!(n, 1);
+            assert_eq!(apply_gecko(&mut c, &ch).unwrap().added, 0);
+            assert!(gecko::read_conn("f", &c).is_ok());
+        }
     }
 }

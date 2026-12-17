@@ -87,7 +87,18 @@ export type Op =
   | { type: "remove"; ids: string[] }
   | { type: "setUrl"; changes: { id: string; url: string }[] }
   | { type: "rename"; changes: { id: string; title: string }[] }
-  | { type: "organize"; root: "toolbar" | "other"; moves: { id: string; path: string[] }[]; pruneEmpty: boolean };
+  | { type: "organize"; root: "toolbar" | "other"; moves: { id: string; path: string[] }[]; pruneEmpty: boolean }
+  | { type: "add"; items: AddItem[] };
+
+/** Zakładka do dodania w profilu, w którym jej brakuje. */
+export interface AddItem {
+  source: string;
+  /** Rodzaj folderu głównego; gdy profil go nie ma – pasek zakładek albo „Inne zakładki”. */
+  root: string;
+  path: string[];
+  title: string;
+  url: string;
+}
 
 export interface OpRecord {
   seq: number;
@@ -127,6 +138,7 @@ export interface PlanItem {
   renamed: number;
   moved: number;
   newFolders: number;
+  added: number;
   running: boolean;
   found: boolean;
   /** W tym profilu działa Linkeeper Connector. */
@@ -151,6 +163,7 @@ export interface WriteResult {
   renamed: number;
   moved: number;
   foldersCreated: number;
+  added: number;
   skippedUrls: number;
   /** Przekazane rozszerzeniu – zostanie zastosowane w ciągu ok. 30 s. */
   queued: boolean;

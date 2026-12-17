@@ -92,6 +92,9 @@ pub fn actions(changes: &Changes, ids: &HashMap<String, String>) -> Vec<Value> {
     for f in &changes.new_folders {
         out.push(json!({ "t": "folder", "tmp": map(&f.id), "parent": map(&f.parent), "title": f.title }));
     }
+    for u in &changes.new_urls {
+        out.push(json!({ "t": "add", "parent": map(&u.parent), "title": u.title, "url": u.url }));
+    }
     for (id, parent) in &changes.moves {
         out.push(json!({ "t": "move", "id": map(id), "parent": map(parent) }));
     }

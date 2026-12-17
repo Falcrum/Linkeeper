@@ -39,3 +39,29 @@ describe("applyOps – rename i organize", () => {
     expect(applyOps(base, [{ ...op, undone: true }])).toEqual(base);
   });
 });
+
+describe("missingPages + add", () => {
+  it("uzupełnia brakujące strony w innych profilach, w tym samym folderze, bez duplikatów", async () => {
+    const { missingPages, addItemsFor } = await import("./duplicates");
+    const f: BNode[] = [
+      { ...n("f/bar", null, "folder", "Pasek", "toolbar"), source: "f" },
+      { ...n("f/menu", null, "folder", "Menu", "menu"), source: "f" },
+      { ...n("f/a3", "f/bar", "url", "ventusky", null, 0), source: "f" },
+    ];
+    const nodes = [...base, ...f];
+    const byId = new Map(nodes.map((x) => [x.id, x]));
+    const lib = { sources: [], nodes, stats: {} } as unknown as import("./types").Library;
+    const pages = missingPages(lib, byId, ["c", "f"]);
+    expect(pages.map((p) => p.key).sort()).toEqual(["meteo.pl", "radar.pl"]);
+    const meteo = pages.find((p) => p.key === "meteo.pl")!;
+    expect(meteo).toMatchObject({ missing: ["f"], root: "toolbar", path: ["POGODA"] });
+
+    const after = applyOps(nodes, [rec({ type: "add", items: addItemsFor(pages) })]);
+    const pogoda = after.filter((x) => x.source === "f" && x.title === "POGODA");
+    expect(pogoda).toHaveLength(1);
+    expect(after.filter((x) => x.source === "f" && x.parentId === pogoda[0].id).map((x) => x.title).sort()).toEqual(["meteo", "radar"]);
+    expect(missingPages({ ...lib, nodes: after }, new Map(after.map((x) => [x.id, x])), ["c", "f"])).toEqual([]);
+    // Ponowne dodanie nic nie zmienia.
+    expect(applyOps(after, [rec({ type: "add", items: addItemsFor(pages) })])).toHaveLength(after.length);
+  });
+});

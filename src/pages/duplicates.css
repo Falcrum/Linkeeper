@@ -53,3 +53,12 @@
 .changes__kbd { font-size: 11px; color: var(--fg-3); }
 /* Gdy pasek zmian jest widoczny, toasty unoszą się nad nim */
 body:has(.changes) { --toast-lift: 60px; }
+
+.miss-sources { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: 13px; }
+.miss-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 999px; border: 1px solid var(--stroke); background: transparent; color: var(--fg-3); font: inherit; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.miss-chip:hover { background: var(--bg-subtle-hover); }
+.miss-chip .tile { opacity: .45; filter: grayscale(1); transition: opacity .15s, filter .15s; }
+.miss-chip--on { color: var(--fg); border-color: color-mix(in oklab, var(--accent) 45%, var(--stroke)); background: color-mix(in oklab, var(--accent) 8%, transparent); }
+.miss-chip--on .tile { opacity: 1; filter: none; }
+.miss-tiles { display: flex; gap: 4px; }
+.tile--missing { background: transparent !important; border: 1.5px dashed var(--fg-3); color: var(--fg-3); }
