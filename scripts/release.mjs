@@ -28,6 +28,6 @@ writeFileSync(cargo, readFileSync(cargo, "utf8").replace(/^version = ".*"$/m, `v
 sh("npm install --package-lock-only --ignore-scripts");
 sh(`git add package.json package-lock.json ${cargo}`);
 sh(`git commit -m "Release v${v}"`);
-sh(`git tag v${v}`);
+sh(`git tag -a v${v} -m "Linkeeper v${v}"`);
 sh("git push origin HEAD --follow-tags");
 console.log(`\nWypchnięto v${v}. Wydanie zbuduje się w GitHub Actions → Release.`);
