@@ -17,6 +17,7 @@ import { Duplicates } from "./pages/Duplicates";
 import { DeadLinks } from "./pages/DeadLinks";
 import { LinkCheckProvider } from "./lib/linkcheck";
 import { ChangesBar } from "./components/shell/ChangesBar";
+import { ErrorBoundary } from "./components/shell/ErrorBoundary";
 import { UpdateNotifier } from "./components/update/UpdateNotifier";
 import { UpdaterProvider } from "./lib/updater";
 import "./pages/duplicates.css";
@@ -69,6 +70,7 @@ export default function App() {
                           </div>
                         </header>
                       )}
+                      <ErrorBoundary key={route}>
                       {route === "home" && <Dashboard onNavigate={navigate} />}
                       {route === "library" && <LibraryView />}
                       {route === "settings" && <Settings />}
@@ -79,6 +81,7 @@ export default function App() {
                       {route === "rename" && <Rename onNavigate={navigate} />}
                       {route === "organize" && <Organize onNavigate={navigate} />}
                       {r.phase && <ComingSoon route={r} />}
+                      </ErrorBoundary>
                     </motion.div>
                   </AnimatePresence>
                 </div>

@@ -251,6 +251,16 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const pending = useMemo(() => library?.ops.filter((o) => !o.undone && !o.synced) ?? [], [library]);
   const canRedo = !!library?.ops.some((o) => o.undone);
 
+  // Świeże dane przy starcie: jeśli ostatni skan jest starszy niż 15 minut, skanujemy po cichu.
+  // Dzięki temu widać zmiany zrobione w samych przeglądarkach (albo przywrócone przez ich synchronizację).
+  const autoScanned = useRef(false);
+  useEffect(() => {
+    if (!isTauri || autoScanned.current || !library?.sources.length) return;
+    autoScanned.current = true;
+    const oldest = Math.min(...library.sources.map((s) => s.scannedAt));
+    if (Date.now() - oldest > 15 * 60_000) void scan();
+  }, [library, scan]);
+
   return (
     <Ctx.Provider value={{ library, index, loading, scanning, progress, lastError, scan, pending, canRedo, apply, undo, redo, syncPlan, writeToBrowsers }}>
       {children}

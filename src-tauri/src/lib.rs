@@ -611,6 +611,25 @@ pub fn run() {
         return;
     }
     tauri::Builder::default()
+        // Drugie uruchomienie (np. skrót w menu Start) pokazuje już otwarte okno zamiast nowego.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
+        // Zapamiętuje rozmiar i położenie okna. Widoczność zostawiamy aplikacji – okno pokazuje
+        // się dopiero po pierwszym renderze, bez mignięcia pustym tłem.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        & !tauri_plugin_window_state::StateFlags::VISIBLE
+                        & !tauri_plugin_window_state::StateFlags::DECORATIONS,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
