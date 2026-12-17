@@ -71,6 +71,26 @@ pub struct Job {
     pub finished_at: Option<i64>,
     pub applied: Option<usize>,
     pub errors: Vec<String>,
+    /// Zmiany, których przeglądarka nie pozwala rozszerzeniu zrobić (np. Szybkie wybieranie Opery).
+    pub skipped: usize,
+}
+
+/// Dodaje kolumnę `skipped` (schemat 7).
+pub fn migrate_skipped(conn: &Connection) -> Result<()> {
+    conn.execute_batch("ALTER TABLE ext_jobs ADD COLUMN skipped INTEGER NOT NULL DEFAULT 0;")?;
+    Ok(())
+}
+
+/// Czy rozszerzenie zmieniło coś w przeglądarkach po ostatnim skanie – wtedy plan trzeba
+/// liczyć od nowego skanu, inaczej te same zmiany poszłyby drugi raz.
+pub fn finished_since_scan(conn: &Connection) -> Result<bool> {
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM ext_jobs j JOIN sources s ON s.key = j.source_key
+         WHERE j.status IN ('done', 'failed') AND j.finished_at > s.scanned_at",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
 }
 
 /// Akcje dla rozszerzenia – identyfikatory takie, jakich używa API zakładek przeglądarki.
@@ -144,7 +164,7 @@ pub fn enqueue(conn: &Connection, source_key: &str, actions: Vec<Value>) -> Resu
 }
 
 pub fn jobs(conn: &Connection, limit: usize) -> Result<Vec<Job>> {
-    let mut s = conn.prepare("SELECT id, source_key, actions, status, created_at, finished_at, applied, errors FROM ext_jobs ORDER BY id DESC LIMIT ?1")?;
+    let mut s = conn.prepare("SELECT id, source_key, actions, status, created_at, finished_at, applied, errors, skipped FROM ext_jobs ORDER BY id DESC LIMIT ?1")?;
     let rows = s.query_map([limit as i64], |r| {
         let errors: Option<String> = r.get(7)?;
         Ok(Job {
@@ -156,6 +176,7 @@ pub fn jobs(conn: &Connection, limit: usize) -> Result<Vec<Job>> {
             finished_at: r.get(5)?,
             applied: r.get::<_, Option<i64>>(6)?.map(|v| v as usize),
             errors: errors.and_then(|e| serde_json::from_str(&e).ok()).unwrap_or_default(),
+            skipped: r.get::<_, i64>(8)? as usize,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -285,10 +306,11 @@ pub fn serve(db: &Path, input: &mut impl Read, output: &mut impl Write) -> Resul
         }
         let ok = done.get("ok").and_then(Value::as_bool).unwrap_or(false);
         let applied = done.get("applied").and_then(Value::as_i64).unwrap_or(0);
+        let skipped = done.get("skipped").and_then(Value::as_i64).unwrap_or(0);
         let errors = done.get("errors").cloned().unwrap_or(json!([]));
         conn.execute(
-            "UPDATE ext_jobs SET status = ?1, finished_at = ?2, applied = ?3, errors = ?4 WHERE id = ?5",
-            params![if ok { "done" } else { "failed" }, now_ms(), applied, errors.to_string(), id],
+            "UPDATE ext_jobs SET status = ?1, finished_at = ?2, applied = ?3, errors = ?4, skipped = ?5 WHERE id = ?6",
+            params![if ok { "done" } else { "failed" }, now_ms(), applied, errors.to_string(), skipped, id],
         )?;
         write_msg(output, &json!({ "type": "ack", "jobId": id }))?;
     }
@@ -420,7 +442,8 @@ mod tests {
         let mut input = frame(json!({ "type": "hello", "ua": "Chrome", "version": "1.0.0", "urls": ["https://a.pl/", "https://b.pl/", "https://c.pl/"] }));
         let conn = crate::library::open(&db).unwrap();
         let id: i64 = conn.query_row("SELECT id FROM ext_jobs WHERE status = 'pending'", [], |r| r.get(0)).unwrap();
-        input.extend(frame(json!({ "type": "done", "jobId": id, "ok": true, "applied": 1, "errors": [] })));
+        input.extend(frame(json!({ "type": "done", "jobId": id, "ok": true, "applied": 1, "skipped": 2, "errors": [] })));
+        assert!(!finished_since_scan(&conn).unwrap());
         let mut out = Vec::new();
         serve(&db, &mut input.as_slice(), &mut out).unwrap();
 
@@ -433,6 +456,9 @@ mod tests {
 
         let all = jobs(&conn, 10).unwrap();
         assert_eq!(all.iter().map(|j| j.status.as_str()).collect::<Vec<_>>(), vec!["done", "superseded"]);
+        assert_eq!(all[0].skipped, 2);
+        // Rozszerzenie zmieniło przeglądarkę po skanie – plan trzeba liczyć od nowego skanu.
+        assert!(finished_since_scan(&conn).unwrap());
         assert!(seen_sources(&conn).unwrap().contains_key("chrome:Default"));
         assert!(pending_sources(&conn).unwrap().is_empty());
     }

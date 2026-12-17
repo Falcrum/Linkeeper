@@ -9,7 +9,7 @@ use anyhow::Result;
 use rusqlite::{params, Connection};
 use std::path::Path;
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 pub fn open(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
@@ -87,6 +87,9 @@ fn migrate(conn: &Connection) -> Result<()> {
     }
     if v < 6 {
         crate::removals::migrate(conn)?;
+    }
+    if v < 7 {
+        crate::bridge::migrate_skipped(conn)?;
     }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())

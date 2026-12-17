@@ -72,8 +72,10 @@ async function doSync(reason) {
     await next(); // ack
     await setStatus({ busy: false, lastSync: Date.now(), lastResult: result });
   }
-  port.postMessage({ type: "bye" });
-  port.disconnect();
+  // Linkeeper may already have closed the connection after the last acknowledgement.
+  if (!closed) {
+    try { port.postMessage({ type: "bye" }); port.disconnect(); } catch { /* already closed */ }
+  }
 }
 
 async function applyJob(job) {
@@ -81,6 +83,7 @@ async function applyJob(job) {
   const resolve = (id) => (id.startsWith("tmp:") ? tmp.get(id) : id);
   let applied = 0;
   const errors = [];
+  const skipped = [];
   for (const a of job.actions) {
     try {
       switch (a.t) {
@@ -121,8 +124,10 @@ async function applyJob(job) {
       const msg = String(e?.message ?? e);
       // Already gone – the change is in effect, nothing to do.
       if (a.t === "remove" && /can't find|not found/i.test(msg)) applied++;
+      // The browser does not let extensions touch this bookmark (e.g. Opera Speed Dial) – skip it.
+      else if (/can't find parent|can't modify|not modifiable|unmodifiable/i.test(msg)) skipped.push(`${a.t} ${a.id ?? a.title}`);
       else errors.push(`${a.t} ${a.id ?? a.title}: ${msg}`);
     }
   }
-  return { ok: errors.length === 0, applied, errors: errors.slice(0, 20) };
+  return { ok: errors.length === 0, applied, skipped: skipped.length, errors: errors.slice(0, 20) };
 }

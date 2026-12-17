@@ -190,6 +190,8 @@ export interface ExtJob {
   finishedAt: number | null;
   applied: number | null;
   errors: string[];
+  /** Zmiany, których przeglądarka nie pozwala rozszerzeniu zrobić (np. Szybkie wybieranie Opery). */
+  skipped: number;
 }
 
 export interface ExtensionInfo {

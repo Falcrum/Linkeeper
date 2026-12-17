@@ -361,7 +361,21 @@ fn build_plan(db: &std::path::Path) -> anyhow::Result<(SyncPlan, std::collection
 #[tauri::command]
 async fn sync_plan(paths: tauri::State<'_, Paths>) -> CmdResult<SyncPlan> {
     let db = paths.db.clone();
-    blocking(move || Ok(build_plan(&db)?.0)).await
+    blocking(move || {
+        rescan_if_extension_wrote(&db)?;
+        Ok(build_plan(&db)?.0)
+    })
+    .await
+}
+
+/// Rozszerzenie zmieniło zakładki po ostatnim skanie – skanujemy, zanim policzymy różnicę.
+fn rescan_if_extension_wrote(db: &std::path::Path) -> anyhow::Result<()> {
+    let mut conn = library::open(db)?;
+    if bridge::finished_since_scan(&conn)? {
+        let lib = scan::scan_all(|_| {});
+        library::store_scan(&mut conn, &lib)?;
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -405,6 +419,7 @@ async fn write_to_browsers(
     let via: std::collections::HashSet<String> = via_extension.unwrap_or_default().into_iter().collect();
     let skip: std::collections::HashSet<String> = skip.unwrap_or_default().into_iter().collect();
     blocking(move || {
+        rescan_if_extension_wrote(&db)?;
         let (mut plan, changes) = build_plan(&db)?;
         // Profile pominięte przez użytkownika: ich zmiany czekają dalej (historia nie jest oznaczana jako zapisana).
         let skipped: Vec<PlanItem> = plan.items.iter().filter(|i| skip.contains(&i.key)).cloned().collect();

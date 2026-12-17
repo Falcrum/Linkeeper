@@ -169,7 +169,9 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
                     </div>
                   </div>
                   {r.queued ? (
-                    jobFor(r.key)?.status === "done" ? <Badge tone="success">zapisano przez rozszerzenie</Badge>
+                    jobFor(r.key)?.status === "done" ? (jobFor(r.key)!.skipped
+                      ? <Badge tone="warning">zapisano · {jobFor(r.key)!.skipped} pominięte (Szybkie wybieranie)</Badge>
+                      : <Badge tone="success">zapisano przez rozszerzenie</Badge>)
                     : jobFor(r.key)?.status === "failed" ? <Badge tone="warning">częściowo ({jobFor(r.key)!.errors.length} błędów)</Badge>
                     : <Badge tone="accent"><Loader2 className="spin ico-inline" /> czeka na rozszerzenie</Badge>
                   ) : r.ok && !r.skippedUrls ? <Badge tone="success">zapisano</Badge> : r.ok ? <Badge tone="warning">częściowo</Badge> : <Badge tone="danger">błąd</Badge>}

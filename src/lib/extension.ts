@@ -22,7 +22,7 @@ let demoSeq = 1;
 export function demoQueue(sourceKey: string, actions: number) {
   const now = Date.now();
   demoJobs = demoJobs.map((j) => (j.sourceKey === sourceKey && j.status === "pending" ? { ...j, status: "superseded" } : j));
-  demoJobs.unshift({ id: demoSeq++, sourceKey, actions, status: "pending", createdAt: now, finishedAt: null, applied: null, errors: [] });
+  demoJobs.unshift({ id: demoSeq++, sourceKey, actions, status: "pending", createdAt: now, finishedAt: null, applied: null, errors: [], skipped: 0 });
 }
 
 function demoTick() {
