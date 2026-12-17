@@ -229,11 +229,4 @@ export async function suggestViaApi(nodes: BNode[], model: AiModel): Promise<{ s
   return { ...parseSuggestions(res.text, nodes), usage: { input: res.inputTokens, output: res.outputTokens, model: res.model } };
 }
 
-export async function openExternal(url: string) {
-  if (isTauri) {
-    const { openUrl } = await import("@tauri-apps/plugin-opener");
-    await openUrl(url);
-  } else {
-    window.open(url, "_blank", "noopener");
-  }
-}
+export { openExternal } from "./tauri";

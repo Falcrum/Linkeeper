@@ -202,7 +202,11 @@ pub fn identify(conn: &Connection, urls: &[String], ua: &str) -> Result<Option<S
         if hint.is_some_and(|h| browser.starts_with(h)) {
             score += 0.05;
         }
-        if best.as_ref().is_none_or(|(b, _)| score > *b) {
+        let better = match &best {
+            None => true,
+            Some((b, _)) => score > *b,
+        };
+        if better {
             best = Some((score, key));
         }
     }

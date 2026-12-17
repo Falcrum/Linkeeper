@@ -14,7 +14,17 @@
     "core:window:allow-show",
     "core:window:allow-start-dragging",
     "core:window:allow-set-theme",
-    "opener:allow-open-url",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "http://*"
+        }
+      ]
+    },
     "updater:default",
     "process:allow-restart"
   ]

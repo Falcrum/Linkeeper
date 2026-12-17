@@ -1,4 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { openExternal } from "../lib/tauri";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight, Copy as CopyIcon, ExternalLink, Folder, FolderOpen, ScanSearch, Search, X } from "lucide-react";
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -6,21 +7,12 @@ import { Badge, Button, Card, useToast } from "../components/ui";
 import { browserMeta, domainHue, domainOf } from "../lib/browsers";
 import { useLibrary } from "../lib/library";
 import { spring } from "../lib/motion";
-import { isTauri } from "../lib/tauri";
 import type { BNode, Source } from "../lib/types";
 import "./library.css";
 
 const norm = (s: string) => s.toLocaleLowerCase("pl").normalize("NFD").replace(/\p{M}/gu, "");
 const dateFmt = new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "short", year: "numeric" });
 
-async function openExternal(url: string) {
-  if (isTauri) {
-    const { openUrl } = await import("@tauri-apps/plugin-opener");
-    await openUrl(url);
-  } else {
-    window.open(url, "_blank", "noopener");
-  }
-}
 
 export function LibraryView() {
   const { library, index, scan, scanning } = useLibrary();

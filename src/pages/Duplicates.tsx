@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
+import { openExternal } from "../lib/tauri";
 import { Check, Combine, Copy, ExternalLink, GitMerge, Info, Layers, ScanSearch, Sparkles, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, Button, Card, Dialog, useToast } from "../components/ui";
@@ -173,7 +174,7 @@ function GroupCard({ group, tab, sources, keepers, onKeep, onMerge, onRemoveOne 
           <div className="text-caption">{group.domain}</div>
         </div>
         <Badge tone={tab === "same" ? "warning" : "accent"}>×{group.items.length}</Badge>
-        <Button variant="subtle" iconOnly icon={<ExternalLink />} aria-label="Otwórz stronę" onClick={() => window.open(group.url, "_blank", "noopener")} />
+        <Button variant="subtle" iconOnly icon={<ExternalLink />} aria-label="Otwórz stronę" onClick={() => void openExternal(group.url)} />
         {tab === "same" && <Button icon={<Combine />} onClick={onMerge}>Scal</Button>}
       </div>
       <div className="dup__rows">

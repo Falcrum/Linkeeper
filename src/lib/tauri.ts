@@ -20,3 +20,14 @@ export const appWindow = {
   onResized: (cb: () => void) => (isTauri ? getCurrentWindow().onResized(cb) : Promise.resolve(() => {})),
   setTheme: (t: "light" | "dark" | null) => isTauri && getCurrentWindow().setTheme(t),
 };
+
+/** Otwiera stronę w domyślnej przeglądarce (w podglądzie – w nowej karcie). */
+export async function openExternal(url: string) {
+  if (!/^https?:\/\//i.test(url)) throw new Error("Można otwierać tylko adresy http(s).");
+  if (isTauri) {
+    const { openUrl } = await import("@tauri-apps/plugin-opener");
+    await openUrl(url);
+  } else {
+    window.open(url, "_blank", "noopener");
+  }
+}

@@ -95,6 +95,7 @@ pub fn local_speed_dial(profile_dir: &Path) -> Option<String> {
     })
 }
 
+#[cfg(test)]
 pub fn parse(source_key: &str, json: &str) -> Result<Vec<Node>> {
     parse_with(source_key, json, None)
 }
