@@ -1,6 +1,6 @@
 [package]
 name = "linkeeper"
-version = "0.2.0"
+version = "0.2.1"
 description = "Bookmark manager for all your browsers"
 edition = "2021"
 license-file = "../LICENSE.md"
