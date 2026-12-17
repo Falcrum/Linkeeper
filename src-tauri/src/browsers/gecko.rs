@@ -101,7 +101,6 @@ struct Row {
     id: i64,
     kind: i64,
     parent: i64,
-    position: i64,
     title: Option<String>,
     date_added: Option<i64>,
     guid: String,
@@ -110,7 +109,7 @@ struct Row {
 
 pub fn read_conn(source_key: &str, conn: &Connection) -> Result<Vec<Node>> {
     let mut stmt = conn.prepare(
-        "SELECT b.id, b.type, b.parent, b.position, b.title, b.dateAdded, b.guid, p.url
+        "SELECT b.id, b.type, b.parent, b.title, b.dateAdded, b.guid, p.url
          FROM moz_bookmarks b LEFT JOIN moz_places p ON p.id = b.fk
          ORDER BY b.parent, b.position",
     )?;
@@ -120,11 +119,10 @@ pub fn read_conn(source_key: &str, conn: &Connection) -> Result<Vec<Node>> {
                 id: r.get(0)?,
                 kind: r.get(1)?,
                 parent: r.get::<_, Option<i64>>(2)?.unwrap_or(0),
-                position: r.get::<_, Option<i64>>(3)?.unwrap_or(0),
-                title: r.get(4)?,
-                date_added: r.get(5)?,
-                guid: r.get::<_, Option<String>>(6)?.unwrap_or_default(),
-                url: r.get(7)?,
+                title: r.get(3)?,
+                date_added: r.get(4)?,
+                guid: r.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                url: r.get(6)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;

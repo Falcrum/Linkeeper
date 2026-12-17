@@ -34,7 +34,7 @@ pub fn discover_profiles(def: &'static BrowserDef, user_data: &Path) -> Vec<Foun
         .into_iter()
         .filter_map(|(dir, name)| {
             let path = user_data.join(&dir).join("Bookmarks");
-            file_exists(&path).then(|| FoundProfile {
+            file_exists(&path).then_some(FoundProfile {
                 browser: def,
                 display_name: name,
                 dir_name: dir,
