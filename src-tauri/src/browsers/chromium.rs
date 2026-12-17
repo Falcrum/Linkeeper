@@ -79,10 +79,34 @@ fn root_title(kind: &str, original: &str) -> String {
 
 pub fn read_file(source_key: &str, path: &Path) -> Result<Vec<Node>> {
     let text = std::fs::read_to_string(path).with_context(|| format!("nie można odczytać {}", path.display()))?;
-    parse(source_key, &text)
+    let local = path.parent().and_then(local_speed_dial);
+    parse_with(source_key, &text, local.as_deref())
+}
+
+/// Opera trzyma w „Szybkim wybieraniu” osobny folder dla każdego urządzenia na koncie
+/// (np. „KAMIL-HOME”, „SM-S938B”). Tylko folder tego komputera jest naprawdę tutejszy – pozostałe
+/// to kopie z innych urządzeń, które Opera Sync odtwarza po każdej zmianie. Guid lokalnego folderu
+/// jest w `Secure Preferences` → `speeddial.bookmarks_folder_guid`.
+pub fn local_speed_dial(profile_dir: &Path) -> Option<String> {
+    ["Secure Preferences", "Preferences"].iter().find_map(|f| {
+        let text = std::fs::read_to_string(profile_dir.join(f)).ok()?;
+        let v: Value = serde_json::from_str(&text).ok()?;
+        v.pointer("/speeddial/bookmarks_folder_guid").and_then(Value::as_str).map(str::to_string)
+    })
 }
 
 pub fn parse(source_key: &str, json: &str) -> Result<Vec<Node>> {
+    parse_with(source_key, json, None)
+}
+
+/// Folder urządzenia w Szybkim wybieraniu Opery (ma `meta_info.speed_dial_root_folder_guid`).
+fn speed_dial_device(v: &Value) -> Option<&str> {
+    v.pointer("/meta_info/speed_dial_root_folder_guid").and_then(Value::as_str)
+}
+
+/// `local_speed_dial` – guid folderu Szybkiego wybierania tego komputera. Foldery innych urządzeń
+/// pomijamy: nie są tu do edycji, a ich „duplikaty” wracałyby z synchronizacji.
+pub fn parse_with(source_key: &str, json: &str, local_speed_dial: Option<&str>) -> Result<Vec<Node>> {
     let doc: Value = serde_json::from_str(json).context("niepoprawny plik Bookmarks (JSON)")?;
     let roots = doc.get("roots").and_then(Value::as_object).context("brak sekcji `roots`")?;
 
@@ -90,7 +114,14 @@ pub fn parse(source_key: &str, json: &str) -> Result<Vec<Node>> {
     let mut pos = 0u32;
     let mut push_root = |key: &str, folder: &Value, nodes: &mut Vec<Node>| {
         if let Some(kind) = root_kind(key) {
-            walk(source_key, folder, None, pos, Some(kind), nodes);
+            let mut folder = folder.clone();
+            if let (Some(local), Some(kids)) = (local_speed_dial, folder.get_mut("children").and_then(Value::as_array_mut)) {
+                kids.retain(|k| match speed_dial_device(k) {
+                    Some(dev) => dev == local || k.get("guid").and_then(Value::as_str) == Some(local),
+                    None => true,
+                });
+            }
+            walk(source_key, &folder, None, pos, Some(kind), nodes);
             pos += 1;
         }
     };
@@ -210,5 +241,22 @@ mod tests {
     fn rejects_garbage() {
         assert!(parse("x", "{not json").is_err());
         assert!(parse("x", "{}").is_err());
+    }
+
+    #[test]
+    fn opera_skips_speed_dial_folders_of_other_devices() {
+        let json = r#"{"roots":{"bookmark_bar":{"type":"folder","name":"","id":"1","children":[]},
+          "custom_root":{"speedDial":{"type":"folder","name":"Speed Dials","id":"6","children":[
+            {"type":"folder","name":"KAMIL-HOME","id":"10","guid":"g-home","meta_info":{"speed_dial_root_folder_guid":"local-sd"},"children":[
+              {"type":"url","name":"Allegro","id":"11","guid":"u1","url":"https://allegro.pl/"}]},
+            {"type":"folder","name":"QUESTLINE-KAMIL","id":"20","guid":"g-work","meta_info":{"speed_dial_root_folder_guid":"other-sd"},"children":[
+              {"type":"url","name":"Allegro","id":"21","guid":"u2","url":"https://allegro.pl/"}]},
+            {"type":"url","name":"Loose","id":"30","guid":"u3","url":"https://loose.pl/"}]}}}}"#;
+        let all = parse("opera:Default", json).unwrap();
+        assert_eq!(all.iter().filter(|n| n.url.is_some()).count(), 3);
+        let local = parse_with("opera:Default", json, Some("local-sd")).unwrap();
+        let titles: Vec<&str> = local.iter().map(|n| n.title.as_str()).collect();
+        assert!(titles.contains(&"KAMIL-HOME") && !titles.contains(&"QUESTLINE-KAMIL"));
+        assert_eq!(local.iter().filter(|n| n.url.is_some()).count(), 2);
     }
 }

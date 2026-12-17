@@ -130,15 +130,14 @@ pub fn chromium_ids(json_text: &str) -> Result<HashMap<String, String>> {
 /// zawiera pełną różnicę względem ostatniego skanu.
 pub fn enqueue(conn: &Connection, source_key: &str, actions: Vec<Value>) -> Result<usize> {
     conn.execute("UPDATE ext_jobs SET status = 'superseded', finished_at = ?1 WHERE source_key = ?2 AND status = 'pending'", params![now_ms(), source_key])?;
-    let mut n = 0;
-    for chunk in actions.chunks(MAX_ACTIONS_PER_JOB) {
+    let chunks: Vec<&[Value]> = actions.chunks(MAX_ACTIONS_PER_JOB).collect();
+    for chunk in &chunks {
         conn.execute(
             "INSERT INTO ext_jobs (source_key, payload, actions, status, created_at) VALUES (?1, ?2, ?3, 'pending', ?4)",
             params![source_key, serde_json::to_string(chunk)?, chunk.len() as i64, now_ms()],
         )?;
-        n += 1;
     }
-    Ok(n)
+    Ok(chunks.len())
 }
 
 pub fn jobs(conn: &Connection, limit: usize) -> Result<Vec<Job>> {
