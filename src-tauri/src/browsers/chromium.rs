@@ -112,7 +112,8 @@ pub fn parse(source_key: &str, json: &str) -> Result<Vec<Node>> {
 }
 
 fn walk(source: &str, v: &Value, parent: Option<&str>, position: u32, root: Option<&str>, out: &mut Vec<Node>) {
-    let native_id = v.get("id").and_then(Value::as_str).or_else(|| v.get("guid").and_then(Value::as_str)).unwrap_or("?");
+    // GUID jest stabilny między uruchomieniami przeglądarki – na nim opierają się operacje edycji.
+    let native_id = v.get("guid").and_then(Value::as_str).or_else(|| v.get("id").and_then(Value::as_str)).unwrap_or("?");
     let id = format!("{source}/{native_id}");
     let name = v.get("name").and_then(Value::as_str).unwrap_or_default();
     let date_added = v

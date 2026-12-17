@@ -2,6 +2,7 @@ mod backup;
 mod browsers;
 mod library;
 mod model;
+mod ops;
 mod scan;
 mod urlnorm;
 
@@ -20,7 +21,7 @@ struct AppInfo {
     arch: &'static str,
 }
 
-/// Ścieżki danych aplikacji w %APPDATA%\com.falcrum.bookmend.
+/// Ścieżki danych aplikacji w %APPDATA%\com.falcrum.linkeeper.
 struct Paths {
     db: PathBuf,
     backups: PathBuf,
@@ -77,7 +78,42 @@ async fn scan_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>) ->
                 let _ = app.emit("backups-changed", ());
             }
         }
-        Ok(lib)
+        // Zwracamy bibliotekę z nałożonymi zmianami użytkownika.
+        library::load(&conn)
+    })
+    .await
+}
+
+/// Dodaje zmianę do historii i zwraca bibliotekę po zmianie.
+#[tauri::command]
+async fn apply_op(label: String, op: ops::Op, paths: tauri::State<'_, Paths>) -> CmdResult<Library> {
+    let db = paths.db.clone();
+    blocking(move || {
+        let mut conn = library::open(&db)?;
+        library::push_op(&mut conn, &label, &op)?;
+        library::load(&conn)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn undo(paths: tauri::State<'_, Paths>) -> CmdResult<Library> {
+    let db = paths.db.clone();
+    blocking(move || {
+        let conn = library::open(&db)?;
+        library::undo(&conn)?;
+        library::load(&conn)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn redo(paths: tauri::State<'_, Paths>) -> CmdResult<Library> {
+    let db = paths.db.clone();
+    blocking(move || {
+        let conn = library::open(&db)?;
+        library::redo(&conn)?;
+        library::load(&conn)
     })
     .await
 }
@@ -177,6 +213,9 @@ pub fn run() {
             app_info,
             get_library,
             scan_browsers,
+            apply_op,
+            undo,
+            redo,
             list_backups,
             create_backup,
             restore_backup,

@@ -53,13 +53,13 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: RouteId) => void })
   const cards = stats && [
     { label: "Wszystkie zakładki", value: stats.bookmarks, hint: `${pl.format(stats.folders)} ${plural(stats.folders, "folder", "foldery", "folderów")}`, icon: BookMarked, color: "var(--accent)" },
     { label: "Unikalne strony", value: stats.unique, hint: "po scaleniu przeglądarek", icon: Sparkles, color: "var(--success)" },
-    { label: "Duplikaty", value: stats.duplicates, hint: "do scalenia", icon: Copy, color: "var(--warning)" },
+    { label: "Duplikaty", value: stats.redundant, hint: "zbędnych kopii do scalenia", icon: Copy, color: "var(--warning)" },
     { label: "Martwe linki", value: null, hint: "sprawdzanie w fazie 3", icon: Link2Off, color: "var(--danger)" },
   ];
 
   const steps: { id: RouteId; title: string; desc: string; icon: typeof Copy }[] = [
     { id: "library", title: "Przeglądaj bibliotekę", desc: "Wszystkie zakładki w jednym drzewie", icon: BookMarked },
-    { id: "duplicates", title: "Scal duplikaty", desc: stats ? `${pl.format(stats.duplicates)} powtórzonych zakładek` : "", icon: Copy },
+    { id: "duplicates", title: "Scal duplikaty", desc: stats ? `${pl.format(stats.redundant)} zbędnych kopii` : "", icon: Copy },
     { id: "organize", title: "Uporządkuj foldery", desc: "Grupowanie według tematu", icon: FolderTree },
     { id: "rename", title: "Skróć nazwy", desc: "„RADAR POGODOWY | Ventusky” → „Ventusky”", icon: PenLine },
   ];
@@ -77,7 +77,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (id: RouteId) => void })
                 ? "Czytam zakładki ze wszystkich przeglądarek. Niczego nie zmieniam – to tylko odczyt."
                 : library
                   ? `Masz ${pl.format(library.stats.bookmarks)} zakładek w ${browsers.length} ${plural(browsers.length, "przeglądarce", "przeglądarkach", "przeglądarkach")}. Przejdź przez porządki krok po kroku.`
-                  : "Zacznij od skanowania – Bookmend znajdzie wszystkie przeglądarki i ich profile. Skan tylko czyta, niczego nie zmienia."}
+                  : "Zacznij od skanowania – Linkeeper znajdzie wszystkie przeglądarki i ich profile. Skan tylko czyta, niczego nie zmienia."}
             </p>
             {!isTauri && <span className="demo-note"><Info /> Podgląd w przeglądarce – skan pokazuje dane przykładowe</span>}
             {lastError && <span className="demo-note" style={{ color: "var(--danger)" }}><AlertTriangle /> {lastError}</span>}

@@ -1,5 +1,5 @@
 {
-  "name": "bookmend",
+  "name": "linkeeper",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "typecheck": "tsc",
     "preview": "vite preview",
+    "test": "vitest run",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -25,6 +26,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.4"
+    "vite": "^8.4.4",
+    "vitest": "^4.1.12"
   }
 }

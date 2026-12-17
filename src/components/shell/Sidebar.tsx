@@ -9,7 +9,7 @@ export function Sidebar({ current, onNavigate }: { current: RouteId; onNavigate:
   const counts: Partial<Record<RouteId, { n: number; tone: "danger" | "warning" | "accent" | "neutral" }>> = library
     ? {
         library: { n: library.stats.bookmarks, tone: "neutral" },
-        duplicates: { n: library.stats.duplicates, tone: "warning" },
+        duplicates: { n: library.stats.redundant, tone: "warning" },
       }
     : {};
 

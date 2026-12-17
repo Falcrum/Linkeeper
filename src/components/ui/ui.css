@@ -94,7 +94,8 @@
 
 /* ---------- Toast ---------- */
 .toast-region {
-  position: fixed; bottom: var(--sp-6); left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: calc(var(--sp-6) + var(--toast-lift, 0px)); left: 50%; transform: translateX(-50%);
+  transition: bottom .25s cubic-bezier(.2,.9,.3,1.2);
   display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
   z-index: 100; pointer-events: none;
 }

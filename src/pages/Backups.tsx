@@ -75,7 +75,7 @@ export function Backups() {
         <div className="callout callout--info">
           <ShieldCheck />
           <div>
-            <b>Bookmend nigdy nie zmienia zakładek bez kopii.</b> Kopia powstaje automatycznie przed każdym zapisem do przeglądarek,
+            <b>Linkeeper nigdy nie zmienia zakładek bez kopii.</b> Kopia powstaje automatycznie przed każdym zapisem do przeglądarek,
             przed każdym przywróceniem i raz dziennie przy skanowaniu. Ręczne kopie są trzymane zawsze, automatycznych – ostatnie 20.
           </div>
         </div>
@@ -298,7 +298,7 @@ function RestoreDialog({ backup, onClose, onDone }: { backup: Backup | null; onC
               <motion.div key="info" className="callout callout--warning" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
                 <AlertTriangle />
                 <div>
-                  Przeglądarki muszą być <b>zamknięte</b>. Przed przywróceniem Bookmend zrobi kopię obecnego stanu, więc będzie można to cofnąć.
+                  Przeglądarki muszą być <b>zamknięte</b>. Przed przywróceniem Linkeeper zrobi kopię obecnego stanu, więc będzie można to cofnąć.
                   Jeśli masz włączoną synchronizację konta (Chrome, Edge, Opera, Firefox), serwer synchronizacji może później nadpisać przywrócone zakładki.
                 </div>
               </motion.div>

@@ -59,25 +59,37 @@ pub struct Stats {
     pub folders: usize,
     pub unique: usize,
     pub duplicates: usize,
+    /// Zbędne kopie: ta sama strona więcej niż raz w tym samym profilu.
+    pub redundant: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Library {
     pub sources: Vec<Source>,
+    /// Węzły po nałożeniu niecofniętych operacji.
     pub nodes: Vec<Node>,
     pub stats: Stats,
+    /// Pełna historia zmian (także cofnięte – do ponawiania).
+    pub ops: Vec<crate::ops::OpRecord>,
 }
 
 impl Library {
     pub fn new(sources: Vec<Source>, nodes: Vec<Node>) -> Self {
+        Self::with_ops(sources, nodes, Vec::new())
+    }
+
+    pub fn with_ops(sources: Vec<Source>, base: Vec<Node>, ops: Vec<crate::ops::OpRecord>) -> Self {
+        let nodes = crate::ops::apply(base, &ops);
         let stats = compute_stats(&sources, &nodes);
-        Self { sources, nodes, stats }
+        Self { sources, nodes, stats, ops }
     }
 }
 
 pub fn compute_stats(sources: &[Source], nodes: &[Node]) -> Stats {
     let mut keys = std::collections::HashSet::new();
+    let mut per_source = std::collections::HashSet::new();
+    let mut redundant = 0;
     let mut bookmarks = 0;
     let mut folders = 0;
     for n in nodes {
@@ -87,6 +99,9 @@ pub fn compute_stats(sources: &[Source], nodes: &[Node]) -> Stats {
                 bookmarks += 1;
                 if let Some(k) = &n.url_key {
                     keys.insert(k.as_str());
+                    if !per_source.insert((n.source.as_str(), k.as_str())) {
+                        redundant += 1;
+                    }
                 }
             }
         }
@@ -98,6 +113,7 @@ pub fn compute_stats(sources: &[Source], nodes: &[Node]) -> Stats {
         folders,
         unique: keys.len(),
         duplicates: with_key - keys.len(),
+        redundant,
     }
 }
 

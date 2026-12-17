@@ -1,3 +1,4 @@
+import { countRedundant } from "./duplicates";
 /**
  * Dane przykładowe – używane tylko w podglądzie w zwykłej przeglądarce (npm run dev),
  * gdzie nie ma dostępu do rdzenia w Rust.
@@ -90,7 +91,7 @@ export function demoLibrary(): Library {
     mk("opera", "Opera", "chromium", "Domyślny"),
   ];
   const nodes = [
-    ...build(sources[0], { POGODA: weather, ROWER: bike, SKLEP: shop, "SOCIAL MEDIA": social, "WIADOMOŚCI": news }, [["GitHub", "https://github.com/"]]),
+    ...build(sources[0], { POGODA: weather, ROWER: bike, SKLEP: shop, "SOCIAL MEDIA": social, "WIADOMOŚCI": news }, [["GitHub", "https://github.com/"], ["Ventusky", "http://ventusky.com"], ["YouTube", "https://www.youtube.com/?utm_source=bookmark"], ["Strava – feed", "https://www.strava.com/dashboard"]]),
     ...build(sources[1], { POGODA: weather.slice(0, 8), Praca: [["Outlook", "https://outlook.office.com/"], ["Teams", "https://teams.microsoft.com/"]] }, []),
     ...build(sources[2], { Rower: bike, Wiadomości: news.slice(0, 2) }, [["MDN", "https://developer.mozilla.org/"]]),
     ...build(sources[3], { POGODA: weather.slice(5) }, social),
@@ -100,12 +101,14 @@ export function demoLibrary(): Library {
   return {
     sources,
     nodes,
+    ops: [],
     stats: {
       sources: sources.length,
       bookmarks: urls.length,
       folders: nodes.length - urls.length,
       unique,
       duplicates: urls.length - unique,
+      redundant: countRedundant(nodes),
     },
   };
 }

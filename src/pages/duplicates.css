@@ -1,0 +1,55 @@
+.dup-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-3); margin-bottom: var(--sp-4); }
+.dup-tab {
+  position: relative; display: flex; gap: var(--sp-3); align-items: flex-start; text-align: left;
+  padding: var(--sp-4); border-radius: var(--r-lg); border: 1px solid var(--stroke);
+  background: var(--bg-layer); color: inherit; font: inherit; cursor: pointer;
+  transition: border-color .15s, transform .15s;
+}
+.dup-tab:hover { border-color: var(--stroke-strong); }
+.dup-tab:active { transform: scale(.985); }
+.dup-tab[aria-selected="true"] { border-color: color-mix(in oklab, var(--accent) 55%, transparent); }
+.dup-tab__bg { position: absolute; inset: 0; border-radius: inherit; background: var(--accent-soft); z-index: 0; }
+.dup-tab > :not(.dup-tab__bg) { position: relative; z-index: 1; }
+.dup-tab__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dup-tab__label { font-size: 13px; color: var(--fg-2); }
+.dup-tab__value { font-size: 26px; font-weight: 650; line-height: 1.15; }
+.dup-tab__hint { font-size: 12px; color: var(--fg-3); }
+
+.dup-bar { display: flex; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-4); min-height: 36px; }
+.dup-bar > .text-secondary { flex: 1; font-size: 13px; }
+
+.dup-list { display: flex; flex-direction: column; gap: var(--sp-3); }
+.dup { padding: var(--sp-3) var(--sp-4) var(--sp-3); }
+.dup__head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); }
+.dup__title { flex: 1; min-width: 0; line-height: 1.3; }
+.dup__title > div:first-child { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.dup__rows { display: flex; flex-direction: column; gap: 2px; }
+.dup-row {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: 6px var(--sp-2); border-radius: var(--r-md);
+  transition: background .12s, opacity .2s;
+}
+.dup-row--choosable { cursor: pointer; }
+.dup-row--choosable:hover { background: var(--bg-subtle-hover); }
+.dup-row--remove .dup-row__title { text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--danger) 70%, transparent); color: var(--fg-3); }
+.dup-row__text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.dup-row__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.dup-row__path { font-size: 12px; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dup-row__url { font-size: 12px; color: var(--fg-2); max-width: 32%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, ui-monospace, monospace); }
+
+@media (max-width: 1000px) { .dup-tabs { grid-template-columns: 1fr; } }
+
+/* Pasek niezapisanych zmian – na dole treści */
+.changes {
+  position: absolute; left: 50%; bottom: var(--sp-5); translate: -50% 0; z-index: 20;
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: 8px 8px 8px var(--sp-4); border-radius: 999px;
+  background: var(--bg-flyout, var(--bg-layer)); border: 1px solid var(--stroke-strong);
+  box-shadow: var(--shadow-lg, 0 12px 32px rgba(0,0,0,.28)); backdrop-filter: blur(24px);
+  font-size: 13px; white-space: nowrap;
+}
+.changes__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 0 4px color-mix(in oklab, var(--warning) 22%, transparent); }
+.changes__kbd { font-size: 11px; color: var(--fg-3); }
+/* Gdy pasek zmian jest widoczny, toasty unoszą się nad nim */
+body:has(.changes) { --toast-lift: 60px; }

@@ -2,12 +2,13 @@
 //!
 //! Dzięki niej aplikacja startuje od razu z danymi, a kolejne fazy (duplikaty, reorganizacja)
 //! pracują na jednym, spójnym zbiorze zamiast na plikach przeglądarek.
-use crate::model::{Engine, Library, Node, NodeKind, Source};
+use crate::model::{now_ms, Engine, Library, Node, NodeKind, Source};
+use crate::ops::{Op, OpRecord};
 use anyhow::Result;
 use rusqlite::{params, Connection};
 use std::path::Path;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 pub fn open(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
@@ -51,6 +52,17 @@ fn migrate(conn: &Connection) -> Result<()> {
              );
              CREATE INDEX IF NOT EXISTS nodes_source ON nodes(source);
              CREATE INDEX IF NOT EXISTS nodes_url_key ON nodes(url_key);",
+        )?;
+    }
+    if v < 2 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS ops (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                label TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                undone INTEGER NOT NULL DEFAULT 0
+             );",
         )?;
     }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -146,7 +158,7 @@ pub fn load(conn: &Connection) -> Result<Library> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
-    Ok(Library::new(sources, nodes))
+    Ok(Library::with_ops(sources, nodes, load_ops(conn)?))
 }
 
 fn engine_str(e: Engine) -> &'static str {
@@ -161,6 +173,58 @@ fn kind_str(k: NodeKind) -> &'static str {
         NodeKind::Folder => "folder",
         NodeKind::Url => "url",
     }
+}
+
+fn load_ops(conn: &Connection) -> Result<Vec<OpRecord>> {
+    let mut s = conn.prepare("SELECT seq, label, payload, created_at, undone FROM ops ORDER BY seq")?;
+    let rows = s.query_map([], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)? != 0))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (seq, label, payload, created_at, undone) = row?;
+        // Nieznany format (np. z nowszej wersji) pomijamy zamiast psuć całą bibliotekę.
+        if let Ok(op) = serde_json::from_str::<Op>(&payload) {
+            out.push(OpRecord { seq, label, op, created_at, undone });
+        }
+    }
+    Ok(out)
+}
+
+/// Dodaje operację. Nowa zmiana kasuje możliwość ponowienia cofniętych.
+pub fn push_op(conn: &mut Connection, label: &str, op: &Op) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM ops WHERE undone = 1", [])?;
+    tx.execute(
+        "INSERT INTO ops (label, payload, created_at) VALUES (?1, ?2, ?3)",
+        params![label, serde_json::to_string(op)?, now_ms()],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Cofa ostatnią aktywną operację. Zwraca jej etykietę.
+pub fn undo(conn: &Connection) -> Result<Option<String>> {
+    let last: Option<(i64, String)> = conn
+        .query_row("SELECT seq, label FROM ops WHERE undone = 0 ORDER BY seq DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .ok();
+    if let Some((seq, label)) = last {
+        conn.execute("UPDATE ops SET undone = 1 WHERE seq = ?1", [seq])?;
+        return Ok(Some(label));
+    }
+    Ok(None)
+}
+
+/// Ponawia najwcześniejszą cofniętą operację. Zwraca jej etykietę.
+pub fn redo(conn: &Connection) -> Result<Option<String>> {
+    let first: Option<(i64, String)> = conn
+        .query_row("SELECT seq, label FROM ops WHERE undone = 1 ORDER BY seq ASC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .ok();
+    if let Some((seq, label)) = first {
+        conn.execute("UPDATE ops SET undone = 0 WHERE seq = ?1", [seq])?;
+        return Ok(Some(label));
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -188,6 +252,7 @@ mod tests {
         assert_eq!(lib.stats.bookmarks, 3);
         assert_eq!(lib.stats.unique, 2, "ventusky.com występuje dwa razy");
         assert_eq!(lib.stats.duplicates, 1);
+        assert_eq!(lib.stats.redundant, 1);
 
         replace_all(&mut conn, &lib).unwrap();
         let back = load(&conn).unwrap();
@@ -197,5 +262,48 @@ mod tests {
         // Ponowny zapis zastępuje, a nie dokleja.
         replace_all(&mut conn, &lib).unwrap();
         assert_eq!(load(&conn).unwrap().nodes.len(), nodes.len());
+    }
+
+    #[test]
+    fn ops_survive_rescan_and_undo_redo_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(&dir.path().join("lib.db")).unwrap();
+        let nodes = chromium::parse("chrome:Default", include_str!("../tests/fixtures/chromium_bookmarks.json")).unwrap();
+        let src = Source {
+            key: "chrome:Default".into(),
+            browser: "chrome".into(),
+            browser_name: "Google Chrome".into(),
+            engine: Engine::Chromium,
+            profile_name: "Kamil".into(),
+            profile_dir: "Default".into(),
+            bookmarks_path: "x".into(),
+            scanned_at: 1,
+            error: None,
+        };
+        let scan = Library::new(vec![src], nodes.clone());
+        replace_all(&mut conn, &scan).unwrap();
+
+        let dup = nodes.iter().find(|n| n.title == "Ventusky").unwrap().id.clone();
+        push_op(&mut conn, "Usuń duplikat", &Op::Remove { ids: vec![dup.clone()] }).unwrap();
+        let lib = load(&conn).unwrap();
+        assert_eq!(lib.stats.bookmarks, 2);
+        assert_eq!(lib.stats.duplicates, 0);
+
+        // Ponowny skan nie gubi zmian.
+        replace_all(&mut conn, &scan).unwrap();
+        assert_eq!(load(&conn).unwrap().stats.bookmarks, 2);
+
+        assert_eq!(undo(&conn).unwrap().as_deref(), Some("Usuń duplikat"));
+        assert_eq!(load(&conn).unwrap().stats.bookmarks, 3);
+        assert_eq!(undo(&conn).unwrap(), None);
+
+        assert_eq!(redo(&conn).unwrap().as_deref(), Some("Usuń duplikat"));
+        assert_eq!(load(&conn).unwrap().stats.bookmarks, 2);
+
+        // Nowa zmiana po cofnięciu kasuje historię do ponowienia.
+        undo(&conn).unwrap();
+        push_op(&mut conn, "Inna", &Op::Remove { ids: vec![] }).unwrap();
+        assert_eq!(redo(&conn).unwrap(), None);
+        assert_eq!(load(&conn).unwrap().ops.len(), 1);
     }
 }

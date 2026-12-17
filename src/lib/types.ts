@@ -33,12 +33,14 @@ export interface Stats {
   folders: number;
   unique: number;
   duplicates: number;
+  redundant: number;
 }
 
 export interface Library {
   sources: Source[];
   nodes: BNode[];
   stats: Stats;
+  ops: OpRecord[];
 }
 
 export interface ScanProgress {
@@ -79,4 +81,14 @@ export interface Backup {
 export interface RestoreResult {
   restored: string[];
   safetyBackupId: string | null;
+}
+
+export type Op = { type: "remove"; ids: string[] };
+
+export interface OpRecord {
+  seq: number;
+  label: string;
+  op: Op;
+  createdAt: number;
+  undone: boolean;
 }

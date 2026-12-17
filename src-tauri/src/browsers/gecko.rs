@@ -66,7 +66,7 @@ pub fn parse_profiles_ini(text: &str) -> Vec<IniProfile> {
 
 /// Kopiuje `places.sqlite` (+ WAL) do katalogu tymczasowego i odczytuje zakładki.
 pub fn read_file(source_key: &str, places: &Path) -> Result<Vec<Node>> {
-    let tmp = std::env::temp_dir().join(format!("bookmend-{}-{}", std::process::id(), crate::model::now_ms()));
+    let tmp = std::env::temp_dir().join(format!("linkeeper-{}-{}", std::process::id(), crate::model::now_ms()));
     std::fs::create_dir_all(&tmp)?;
     let result = (|| -> Result<Vec<Node>> {
         let copy = tmp.join("places.sqlite");

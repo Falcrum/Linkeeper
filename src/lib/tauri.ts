@@ -7,7 +7,7 @@ export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in
 export interface AppInfo { name: string; version: string; os: string; arch: string }
 
 export async function getAppInfo(): Promise<AppInfo> {
-  if (!isTauri) return { name: "Bookmend", version: "0.1.0-dev", os: "browser", arch: "web" };
+  if (!isTauri) return { name: "Linkeeper", version: "0.1.0-dev", os: "browser", arch: "web" };
   return invoke<AppInfo>("app_info");
 }
 

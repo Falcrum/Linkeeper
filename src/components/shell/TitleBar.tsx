@@ -17,7 +17,7 @@ export function TitleBar({ onSearch }: { onSearch: () => void }) {
     <header className="titlebar" data-tauri-drag-region>
       <div className="titlebar__brand">
         <img src="/logo.svg" alt="" />
-        <span>Bookmend</span>
+        <span>Linkeeper</span>
       </div>
       <div className="titlebar__drag" data-tauri-drag-region />
       <button className="titlebar__search" onClick={onSearch} aria-label="Szukaj (Ctrl+K)">

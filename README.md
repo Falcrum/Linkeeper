@@ -1,4 +1,4 @@
-# Bookmend
+# Linkeeper
 
 Aplikacja na Windows, która zbiera zakładki ze wszystkich przeglądarek, wyszukuje duplikaty i martwe linki,
 porządkuje foldery i nazwy, a na końcu bezpiecznie zapisuje zmiany z powrotem do przeglądarek.

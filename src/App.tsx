@@ -13,6 +13,9 @@ import { ComingSoon } from "./pages/ComingSoon";
 import { Dashboard } from "./pages/Dashboard";
 import { LibraryView } from "./pages/LibraryView";
 import { Backups } from "./pages/Backups";
+import { Duplicates } from "./pages/Duplicates";
+import { ChangesBar } from "./components/shell/ChangesBar";
+import "./pages/duplicates.css";
 import { Settings } from "./pages/Settings";
 import "./pages/pages.css";
 
@@ -57,10 +60,12 @@ export default function App() {
                       {route === "library" && <LibraryView />}
                       {route === "settings" && <Settings />}
                       {route === "backups" && <Backups />}
+                      {route === "duplicates" && <Duplicates />}
                       {r.phase && <ComingSoon route={r} />}
                     </motion.div>
                   </AnimatePresence>
                 </div>
+                <ChangesBar onSync={() => navigate("sync")} />
               </main>
             </div>
             <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={navigate} />

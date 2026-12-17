@@ -1,6 +1,6 @@
 //! Kopie zapasowe plików zakładek przeglądarek.
 //!
-//! Zasada: Bookmend niczego nie zmienia w przeglądarce, zanim nie zrobi kopii.
+//! Zasada: Linkeeper niczego nie zmienia w przeglądarce, zanim nie zrobi kopii.
 //! Każda kopia to katalog `backups/<id>/` z plikami profili i `manifest.json`.
 //!
 //! - Chromium: kopia 1:1 pliku `Bookmarks`.
@@ -158,7 +158,7 @@ fn sibling(path: &Path, suffix: &str) -> PathBuf {
 }
 
 fn tempdir_in_temp() -> Result<PathBuf> {
-    let dir = std::env::temp_dir().join(format!("bookmend-bak-{}-{}", std::process::id(), now_ms()));
+    let dir = std::env::temp_dir().join(format!("linkeeper-bak-{}-{}", std::process::id(), now_ms()));
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
 }
@@ -231,7 +231,7 @@ pub fn restore_files(root: &Path, backup: &Backup, only: &[String]) -> Result<Ve
             }
         }
         // Zapis atomowy: najpierw plik obok, potem podmiana.
-        let tmp = sibling(&target, ".bookmend-restore");
+        let tmp = sibling(&target, ".linkeeper-restore");
         std::fs::copy(&src, &tmp).with_context(|| format!("zapis {}", tmp.display()))?;
         if e.engine == Engine::Gecko {
             // Stary WAL nałożyłby się na przywróconą bazę i ją uszkodził.

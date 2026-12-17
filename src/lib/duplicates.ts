@@ -1,0 +1,171 @@
+/**
+ * Wykrywanie duplikatów.
+ *
+ * - `same`  – ta sama strona kilka razy w tym samym profilu przeglądarki → zbędne kopie do usunięcia.
+ * - `cross` – ta sama strona w kilku przeglądarkach → przy synchronizacji staną się jedną zakładką.
+ * - `similar` – ta sama domena i tytuł, ale inny adres → do decyzji użytkownika.
+ */
+import { domainOf } from "./browsers";
+import type { BNode, Library } from "./types";
+
+export interface Occurrence {
+  node: BNode;
+  /** Tytuły folderów od korzenia (bez nazwy przeglądarki). */
+  path: string[];
+}
+
+export interface DupGroup {
+  key: string;
+  title: string;
+  domain: string;
+  url: string;
+  items: Occurrence[];
+  sources: string[];
+  /** Domyślnie proponowane do usunięcia (tylko dla `same`). */
+  remove: string[];
+}
+
+export interface DupAnalysis {
+  same: DupGroup[];
+  cross: DupGroup[];
+  similar: DupGroup[];
+  /** Ile zakładek zniknie po scaleniu wszystkich grup `same`. */
+  removable: number;
+}
+
+const norm = (s: string) =>
+  s.toLocaleLowerCase("pl").normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+function pathOf(n: BNode, byId: Map<string, BNode>): string[] {
+  const out: string[] = [];
+  let cur = n.parentId ? byId.get(n.parentId) : undefined;
+  while (cur) {
+    out.unshift(cur.title);
+    cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+  }
+  return out;
+}
+
+/** 0 = własna nazwa, 1 = tytuł wyglądający jak adres, 2 = brak tytułu. */
+export function titleScore(t: string): number {
+  const s = t.trim();
+  if (!s) return 2;
+  return !/\s/.test(s) && /[./]/.test(s) ? 1 : 0;
+}
+
+/**
+ * Która kopia zostaje: najpierw ta w podfolderze (jest już uporządkowana),
+ * potem ta z własną nazwą (nie adresem), potem najstarsza.
+ */
+export function pickKeeper(items: Occurrence[]): Occurrence {
+  return [...items].sort((a, b) => {
+    const da = a.path.length > 1 ? 0 : 1, db = b.path.length > 1 ? 0 : 1;
+    if (da !== db) return da - db;
+    const ta = titleScore(a.node.title), tb = titleScore(b.node.title);
+    if (ta !== tb) return ta - tb;
+    return (a.node.dateAdded ?? Infinity) - (b.node.dateAdded ?? Infinity);
+  })[0];
+}
+
+/** Dla grupy: id do usunięcia tak, żeby w każdym profilu została jedna kopia (keepers nadpisują wybór). */
+export function removalFor(items: Occurrence[], keepers: Record<string, string> = {}): string[] {
+  const bySource = new Map<string, Occurrence[]>();
+  for (const o of items) {
+    const arr = bySource.get(o.node.source) ?? [];
+    arr.push(o);
+    bySource.set(o.node.source, arr);
+  }
+  const out: string[] = [];
+  for (const [src, arr] of bySource) {
+    if (arr.length < 2) continue;
+    const keep = keepers[src] ?? pickKeeper(arr).node.id;
+    for (const o of arr) if (o.node.id !== keep) out.push(o.node.id);
+  }
+  return out;
+}
+
+export function analyze(lib: Library, byId: Map<string, BNode>): DupAnalysis {
+  const byKey = new Map<string, BNode[]>();
+  const urls = lib.nodes.filter((n) => n.kind === "url");
+  for (const n of urls) {
+    if (!n.urlKey) continue;
+    const arr = byKey.get(n.urlKey);
+    if (arr) arr.push(n);
+    else byKey.set(n.urlKey, [n]);
+  }
+
+  const same: DupGroup[] = [];
+  const cross: DupGroup[] = [];
+  const mk = (key: string, nodes: BNode[]): DupGroup => {
+    const items = nodes.map((node) => ({ node, path: pathOf(node, byId) }));
+    const best = pickKeeper(items).node;
+    return {
+      key,
+      title: best.title || domainOf(best.url),
+      domain: domainOf(best.url),
+      url: best.url ?? "",
+      items,
+      sources: [...new Set(nodes.map((n) => n.source))],
+      remove: [],
+    };
+  };
+
+  for (const [key, nodes] of byKey) {
+    if (nodes.length < 2) continue;
+    const g = mk(key, nodes);
+    g.remove = removalFor(g.items);
+    if (g.remove.length) same.push(g);
+    else cross.push(g);
+  }
+
+  // Podobne: ta sama domena + ten sam tytuł, różne adresy.
+  const byTitle = new Map<string, BNode[]>();
+  for (const n of urls) {
+    const t = norm(n.title);
+    if (t.length < 4 || !n.urlKey) continue;
+    const k = `${domainOf(n.url)}|${t}`;
+    const arr = byTitle.get(k);
+    if (arr) arr.push(n);
+    else byTitle.set(k, [n]);
+  }
+  const similar: DupGroup[] = [];
+  for (const [key, nodes] of byTitle) {
+    if (new Set(nodes.map((n) => n.urlKey)).size < 2) continue;
+    similar.push(mk(`sim:${key}`, nodes));
+  }
+
+  const bySize = (a: DupGroup, b: DupGroup) => b.items.length - a.items.length || a.title.localeCompare(b.title, "pl");
+  same.sort(bySize);
+  cross.sort(bySize);
+  similar.sort(bySize);
+  return { same, cross, similar, removable: same.reduce((s, g) => s + g.remove.length, 0) };
+}
+
+/** Odpowiednik `ops::apply` z Rusta – używany tylko w podglądzie w przeglądarce. */
+export function applyRemovals(nodes: BNode[], ids: Set<string>): BNode[] {
+  if (!ids.size) return nodes;
+  const children = new Map<string, string[]>();
+  for (const n of nodes) if (n.parentId) children.set(n.parentId, [...(children.get(n.parentId) ?? []), n.id]);
+  const all = new Set<string>();
+  const stack = [...ids];
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (all.has(id)) continue;
+    all.add(id);
+    stack.push(...(children.get(id) ?? []));
+  }
+  return nodes.filter((n) => !all.has(n.id));
+}
+
+/** Zbędne kopie: ta sama strona więcej niż raz w tym samym profilu (jak `redundant` w Rust). */
+export function countRedundant(nodes: BNode[]): number {
+  const seen = new Set<string>();
+  let n = 0;
+  for (const x of nodes) {
+    if (x.kind !== "url" || !x.urlKey) continue;
+    const k = `${x.source}\u0000${x.urlKey}`;
+    if (seen.has(k)) n++;
+    else seen.add(k);
+  }
+  return n;
+}
