@@ -1,12 +1,4 @@
-        let all = blocking(move || {
-            let mut conn = library::open(&db)?;
-            library::save_checks(&mut conn, &results)?;
-            library::load_checks(&conn)
-        })
-        .await?;
-        Ok::<_, String>(all)
-    }
-    .await;mod ai;
+mod ai;
 mod backup;
 mod browsers;
 mod library;

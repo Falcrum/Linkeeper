@@ -1,24 +1,4 @@
-//! Opepub fn apply(mut nodes: Vec<Node>, ops: &[OpRecord]) -> Vec<Node> {
-    let mut removed: HashSet<&str> = HashSet::new();
-    let mut urls: HashMap<&str, &str> = HashMap::new();
-    for r in ops.iter().filter(|r| !r.undone) {
-        match &r.op {
-            Op::Remove { ids } => removed.extend(ids.iter().map(String::as_str)),
-            Op::SetUrl { changes } => {
-                for c in changes {
-                    urls.insert(c.id.as_str(), c.url.as_str());
-                }
-            }
-        }
-    }
-    if !urls.is_empty() {
-        for n in nodes.iter_mut() {
-            if let Some(u) = urls.get(n.id.as_str()) {
-                n.url = Some((*u).to_string());
-                n.url_key = crate::urlnorm::url_key(u);
-            }
-        }
-    }acje edycji biblioteki – każda zmiana użytkownika to wpis w historii.
+//! Operacje edycji biblioteki – każda zmiana użytkownika to wpis w historii.
 //!
 //! Historia leży w SQLite obok skanu i jest nakładana na świeży skan, więc
 //! ponowne skanowanie nie gubi zmian. Cofanie = oznaczenie wpisu jako `undone`.
