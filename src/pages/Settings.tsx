@@ -1,6 +1,7 @@
-import { DownloadCloud, Info, Monitor, Moon, Palette, Sun } from "lucide-react";
+import { Info, Monitor, Moon, Palette, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button, Card, Segmented } from "../components/ui";
+import { Card, Segmented } from "../components/ui";
+import { UpdateSettings } from "../components/update/UpdateSettings";
 import { AiSettings } from "../components/ai/AiSettings";
 import { getAppInfo, type AppInfo } from "../lib/tauri";
 import { useTheme, type ThemePref } from "../lib/theme";
@@ -46,14 +47,7 @@ export function Settings() {
             </div>
           </div>
         </div>
-        <div className="settings-row">
-          <DownloadCloud className="settings-row__icon" />
-          <div className="settings-row__text">
-            <div className="settings-row__title">Aktualizacje</div>
-            <div className="settings-row__desc">Automatyczne aktualizacje pojawią się w fazie 5</div>
-          </div>
-          <Button disabled>Sprawdź aktualizacje</Button>
-        </div>
+        <UpdateSettings currentVersion={info?.version} />
       </Card>
     </div>
   );

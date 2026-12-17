@@ -38,7 +38,7 @@ src-tauri/       rdzeń w Rust, konfiguracja okna i instalatora
 | 2 | Duplikaty, scalanie, historia zmian z cofaniem (Ctrl+Z) | ✅ |
 | 3 | Martwe linki: sprawdzanie, usuwanie, aktualizacja przeniesionych adresów | ✅ |
 | 4 | Zapis do przeglądarek (Chromium, Firefox) z kopią zapasową | ✅ |
-| 5 | Instalator, autoupdate, podpis kodu | |
+| 5 | Instalator, deinstalator, automatyczne aktualizacje (podpis kodu – później) | ✅ |
 | 6 | Reorganizacja folderów i krótkie nazwy (silnik AI ✅: API Claude + most przez Claude/ChatGPT/Gemini/Grok) | ⏳ |
 | 7 | Rozszerzenie przeglądarki (zgodność z Sync) | |
 | 8 | Szlif | |
@@ -56,3 +56,10 @@ Dwa tryby (Ustawienia → Sztuczna inteligencja):
 
 - **Aplikacja AI (most)** – bez klucza, na Twojej subskrypcji Claude, ChatGPT, Gemini lub Grok. Linkeeper przygotowuje polecenie, wklejasz je do czatu, a odpowiedź z powrotem.
 - **Klucz API Anthropic** – w pełni automatycznie. Klucz jest przechowywany w Menedżerze poświadczeń Windows. Modele: Opus 5.5 (domyślny), Sonnet 5.5, Haiku 5.5.
+
+## Wydania i aktualizacje
+1. `npm run release -- 0.2.0` – podbija wersję, tworzy tag `v0.2.0` i wypycha go.
+2. GitHub Actions → **Release** buduje instalator i publikuje wydanie z plikiem `latest.json`.
+3. Zainstalowany Linkeeper sprawdza `latest.json` przy starcie i instaluje tylko aktualizacje podpisane kluczem projektu.
+
+Klucz prywatny do podpisu aktualizacji nie jest w repozytorium – jest w sekrecie `TAURI_SIGNING_PRIVATE_KEY`.

@@ -24,7 +24,11 @@
         "transparent": true,
         "shadow": true,
         "visible": false,
-        "windowEffects": { "effects": ["mica"] }
+        "windowEffects": {
+          "effects": [
+            "mica"
+          ]
+        }
       }
     ],
     "security": {
@@ -33,7 +37,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "category": "Productivity",
     "shortDescription": "Porządkuje zakładki ze wszystkich przeglądarek",
     "publisher": "Falcrum",
@@ -44,11 +50,29 @@
       "icons/icon.ico"
     ],
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["Polish", "English"],
+        "languages": [
+          "Polish",
+          "English"
+        ],
         "displayLanguageSelector": false
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNENUQ4MDM5OTg0RDUyM0QKUldROVVrMllPWUJkUFlsVXZ5VEkyZml3YldiaDRsS3BFNEhCb0lHWFIrT3UxQXNsV2EyZ01VdWoK",
+      "endpoints": [
+        "https://github.com/Falcrum/Linkeeper/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

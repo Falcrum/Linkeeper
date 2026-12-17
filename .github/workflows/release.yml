@@ -1,0 +1,61 @@
+name: Release
+
+# Wydanie: `npm run release -- 0.2.0` podbija wersję, tworzy tag v0.2.0 i wypycha go.
+# Ten workflow buduje instalator, podpisuje plik aktualizacji i publikuje wydanie na GitHubie
+# razem z latest.json – z niego zainstalowane kopie Linkeepera dowiadują się o nowej wersji.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Wydanie dla Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+
+      - name: Wersja w tagu zgadza się z package.json
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then echo "::error::Tag $GITHUB_REF_NAME, a package.json ma $v"; exit 1; fi
+
+      - name: Klucz do podpisu aktualizacji jest ustawiony
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::Brak sekretu TAURI_SIGNING_PRIVATE_KEY (Settings → Secrets and variables → Actions)"; exit 1; fi
+
+      # Podpis kodu (SmartScreen) – faza 5b. Po założeniu Azure Trusted Signing:
+      # 1. dodaj sekrety AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET,
+      # 2. w tauri.conf.json → bundle.windows ustaw "signCommand" na trusted-signing-cli
+      #    (https://v2.tauri.app/distribute/sign/windows/#azure-trusted-signing).
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Linkeeper ${{ github.ref_name }}
+          releaseBody: |
+            Pobierz plik **Linkeeper_…_x64-setup.exe** i uruchom.
+            Zainstalowany Linkeeper zaktualizuje się sam (Ustawienia → Aktualizacje).
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
+          args: --bundles nsis

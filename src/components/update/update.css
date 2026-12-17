@@ -1,0 +1,9 @@
+.update-panel { overflow: hidden; }
+.update-panel__inner { padding: 0 var(--sp-5) var(--sp-4) calc(var(--sp-5) + 20px + var(--sp-4)); }
+.update-panel__label { font-size: 12px; font-weight: 600; color: var(--fg-2); margin-bottom: 4px; }
+.update-panel__notes { white-space: pre-line; font-size: 13px; color: var(--fg-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--bg-layer-alt); }
+.update-panel__progress { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-3); }
+.update-panel__progress .progress { flex: 1; }
+.update-error { color: var(--danger); }
+.update-ok { color: var(--success); }
+.ico-inline { width: 12px; height: 12px; vertical-align: -2px; margin-right: 4px; }

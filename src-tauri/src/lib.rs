@@ -473,6 +473,8 @@ fn open_backup_folder(id: Option<String>, paths: tauri::State<'_, Paths>) -> Cmd
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             app.manage(Paths { db: dir.join("library.db"), backups: dir.join("backups") });

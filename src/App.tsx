@@ -17,6 +17,8 @@ import { Duplicates } from "./pages/Duplicates";
 import { DeadLinks } from "./pages/DeadLinks";
 import { LinkCheckProvider } from "./lib/linkcheck";
 import { ChangesBar } from "./components/shell/ChangesBar";
+import { UpdateNotifier } from "./components/update/UpdateNotifier";
+import { UpdaterProvider } from "./lib/updater";
 import "./pages/duplicates.css";
 import { Settings } from "./pages/Settings";
 import { Sync } from "./pages/Sync";
@@ -29,6 +31,7 @@ export default function App() {
   const full = route === "library";
 
   const navigate = useCallback((id: RouteId) => setRoute(id), []);
+  const openSettings = useCallback(() => setRoute("settings"), []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -45,6 +48,8 @@ export default function App() {
         <ToastProvider>
           <LibraryProvider>
           <LinkCheckProvider>
+          <UpdaterProvider>
+            <UpdateNotifier onOpen={openSettings} />
             <div className="app">
               <TitleBar onSearch={() => setPaletteOpen(true)} />
               <Sidebar current={route} onNavigate={navigate} />
@@ -75,6 +80,7 @@ export default function App() {
               </main>
             </div>
             <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={navigate} />
+          </UpdaterProvider>
           </LinkCheckProvider>
           </LibraryProvider>
         </ToastProvider>
