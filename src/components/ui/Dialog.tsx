@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { spring } from "../../lib/motion";
 
 export function Dialog({ open, onClose, title, children, footer, width = 520 }: {
@@ -17,7 +18,8 @@ export function Dialog({ open, onClose, title, children, footer, width = 520 }: 
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  return (
+  // Portal do <body>: rodzic z backdrop-filter/transform (np. karta) inaczej przycina i przykrywa okno.
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -47,6 +49,7 @@ export function Dialog({ open, onClose, title, children, footer, width = 520 }: 
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

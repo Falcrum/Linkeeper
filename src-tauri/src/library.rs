@@ -3,12 +3,13 @@
 //! Dzięki niej aplikacja startuje od razu z danymi, a kolejne fazy (duplikaty, reorganizacja)
 //! pracują na jednym, spójnym zbiorze zamiast na plikach przeglądarek.
 use crate::model::{now_ms, Engine, Library, Node, NodeKind, Source};
+use crate::linkcheck::{CheckResult, Status};
 use crate::ops::{Op, OpRecord};
 use anyhow::Result;
 use rusqlite::{params, Connection};
 use std::path::Path;
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 pub fn open(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
@@ -62,6 +63,19 @@ fn migrate(conn: &Connection) -> Result<()> {
                 payload TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
                 undone INTEGER NOT NULL DEFAULT 0
+             );",
+        )?;
+    }
+    if v < 3 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS link_checks (
+                url_key TEXT PRIMARY KEY,
+                url TEXT NOT NULL,
+                status TEXT NOT NULL,
+                code INTEGER,
+                final_url TEXT,
+                reason TEXT NOT NULL,
+                checked_at INTEGER NOT NULL
              );",
         )?;
     }
@@ -227,6 +241,38 @@ pub fn redo(conn: &Connection) -> Result<Option<String>> {
     Ok(None)
 }
 
+/// Zapisuje wyniki sprawdzania linków (nadpisuje starsze dla tych samych adresów).
+pub fn save_checks(conn: &mut Connection, results: &[CheckResult]) -> Result<()> {
+    let tx = conn.transaction()?;
+    {
+        let mut st = tx.prepare(
+            "INSERT OR REPLACE INTO link_checks (url_key, url, status, code, final_url, reason, checked_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?;
+        for r in results {
+            st.execute(params![r.url_key, r.url, r.status.as_str(), r.code, r.final_url, r.reason, r.checked_at])?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn load_checks(conn: &Connection) -> Result<Vec<CheckResult>> {
+    let mut st = conn.prepare("SELECT url_key, url, status, code, final_url, reason, checked_at FROM link_checks")?;
+    let rows = st.query_map([], |r| {
+        Ok(CheckResult {
+            url_key: r.get(0)?,
+            url: r.get(1)?,
+            status: Status::parse(&r.get::<_, String>(2)?),
+            code: r.get(3)?,
+            final_url: r.get(4)?,
+            reason: r.get(5)?,
+            checked_at: r.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,5 +351,26 @@ mod tests {
         push_op(&mut conn, "Inna", &Op::Remove { ids: vec![] }).unwrap();
         assert_eq!(redo(&conn).unwrap(), None);
         assert_eq!(load(&conn).unwrap().ops.len(), 1);
+    }
+
+    #[test]
+    fn link_checks_roundtrip_and_replace() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(&dir.path().join("lib.db")).unwrap();
+        let mut r = CheckResult {
+            url_key: "a.com/x".into(),
+            url: "https://a.com/x".into(),
+            status: Status::Dead,
+            code: Some(404),
+            final_url: None,
+            reason: "404".into(),
+            checked_at: 1,
+        };
+        save_checks(&mut conn, std::slice::from_ref(&r)).unwrap();
+        r.status = Status::Ok;
+        r.code = Some(200);
+        save_checks(&mut conn, std::slice::from_ref(&r)).unwrap();
+        let all = load_checks(&conn).unwrap();
+        assert_eq!(all, vec![r]);
     }
 }

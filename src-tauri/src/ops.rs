@@ -1,4 +1,24 @@
-//! Operacje edycji biblioteki – każda zmiana użytkownika to wpis w historii.
+//! Opepub fn apply(mut nodes: Vec<Node>, ops: &[OpRecord]) -> Vec<Node> {
+    let mut removed: HashSet<&str> = HashSet::new();
+    let mut urls: HashMap<&str, &str> = HashMap::new();
+    for r in ops.iter().filter(|r| !r.undone) {
+        match &r.op {
+            Op::Remove { ids } => removed.extend(ids.iter().map(String::as_str)),
+            Op::SetUrl { changes } => {
+                for c in changes {
+                    urls.insert(c.id.as_str(), c.url.as_str());
+                }
+            }
+        }
+    }
+    if !urls.is_empty() {
+        for n in nodes.iter_mut() {
+            if let Some(u) = urls.get(n.id.as_str()) {
+                n.url = Some((*u).to_string());
+                n.url_key = crate::urlnorm::url_key(u);
+            }
+        }
+    }acje edycji biblioteki – każda zmiana użytkownika to wpis w historii.
 //!
 //! Historia leży w SQLite obok skanu i jest nakładana na świeży skan, więc
 //! ponowne skanowanie nie gubi zmian. Cofanie = oznaczenie wpisu jako `undone`.
@@ -12,6 +32,14 @@ use std::collections::{HashMap, HashSet};
 pub enum Op {
     /// Usuwa węzły (foldery razem z zawartością).
     Remove { ids: Vec<String> },
+    /// Zmienia adresy zakładek (np. na docelowy adres przekierowania).
+    SetUrl { changes: Vec<UrlChange> },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UrlChange {
+    pub id: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -25,11 +53,25 @@ pub struct OpRecord {
 }
 
 /// Nakłada aktywne (niecofnięte) operacje na węzły ze skanu.
-pub fn apply(nodes: Vec<Node>, ops: &[OpRecord]) -> Vec<Node> {
+pub fn apply(mut nodes: Vec<Node>, ops: &[OpRecord]) -> Vec<Node> {
     let mut removed: HashSet<&str> = HashSet::new();
+    let mut urls: HashMap<&str, &str> = HashMap::new();
     for r in ops.iter().filter(|r| !r.undone) {
         match &r.op {
             Op::Remove { ids } => removed.extend(ids.iter().map(String::as_str)),
+            Op::SetUrl { changes } => {
+                for c in changes {
+                    urls.insert(c.id.as_str(), c.url.as_str());
+                }
+            }
+        }
+    }
+    if !urls.is_empty() {
+        for n in nodes.iter_mut() {
+            if let Some(u) = urls.get(n.id.as_str()) {
+                n.url = Some((*u).to_string());
+                n.url_key = crate::urlnorm::url_key(u);
+            }
         }
     }
     if removed.is_empty() {
@@ -102,5 +144,24 @@ mod tests {
     fn op_json_shape_is_stable() {
         let op = Op::Remove { ids: vec!["a".into()] };
         assert_eq!(serde_json::to_string(&op).unwrap(), r#"{"type":"remove","ids":["a"]}"#);
+    }
+
+    #[test]
+    fn set_url_updates_url_and_key_and_can_be_undone() {
+        let base = nodes();
+        let id = base.iter().find(|n| n.title == "Ventusky").unwrap().id.clone();
+        let op = |undone| OpRecord {
+            seq: 2,
+            label: "url".into(),
+            op: Op::SetUrl { changes: vec![UrlChange { id: id.clone(), url: "https://www.ventusky.com/pl".into() }] },
+            created_at: 0,
+            undone,
+        };
+        let after = apply(base.clone(), &[op(false)]);
+        let n = after.iter().find(|n| n.id == id).unwrap();
+        assert_eq!(n.url.as_deref(), Some("https://www.ventusky.com/pl"));
+        assert_eq!(n.url_key.as_deref(), Some("ventusky.com/pl"));
+        let undone = apply(base, &[op(true)]);
+        assert_ne!(undone.iter().find(|n| n.id == id).unwrap().url.as_deref(), Some("https://www.ventusky.com/pl"));
     }
 }

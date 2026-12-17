@@ -1,7 +1,16 @@
-mod ai;
+        let all = blocking(move || {
+            let mut conn = library::open(&db)?;
+            library::save_checks(&mut conn, &results)?;
+            library::load_checks(&conn)
+        })
+        .await?;
+        Ok::<_, String>(all)
+    }
+    .await;mod ai;
 mod backup;
 mod browsers;
 mod library;
+mod linkcheck;
 mod model;
 mod ops;
 mod scan;
@@ -27,6 +36,16 @@ struct Paths {
     db: PathBuf,
     backups: PathBuf,
 }
+
+/// Stan sprawdzania linków: jedno naraz, z możliwością przerwania.
+#[derive(Default)]
+struct LinkCheckState {
+    running: std::sync::atomic::AtomicBool,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Wynik sprawdzenia uznajemy za świeży przez tydzień.
+const CHECK_FRESH_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 type CmdResult<T> = Result<T, String>;
 
@@ -145,6 +164,86 @@ async fn ai_complete(request: ai::CompleteRequest) -> CmdResult<ai::CompleteResp
 }
 
 #[tauri::command]
+async fn get_link_checks(paths: tauri::State<'_, Paths>) -> CmdResult<Vec<linkcheck::CheckResult>> {
+    let db = paths.db.clone();
+    blocking(move || library::load_checks(&library::open(&db)?)).await
+}
+
+/// Sprawdza unikalne adresy z biblioteki. `only` – tylko te klucze (ponowne sprawdzenie),
+/// `force` – także te sprawdzone w ostatnim tygodniu. Postęp: zdarzenia `linkcheck-progress`.
+/// Zwraca wszystkie zapisane wyniki.
+#[tauri::command]
+async fn check_links(
+    app: tauri::AppHandle,
+    force: bool,
+    only: Option<Vec<String>>,
+    paths: tauri::State<'_, Paths>,
+    state: tauri::State<'_, LinkCheckState>,
+) -> CmdResult<Vec<linkcheck::CheckResult>> {
+    use std::sync::atomic::Ordering;
+    if state.running.swap(true, Ordering::SeqCst) {
+        return Err("Sprawdzanie linków już trwa.".into());
+    }
+    state.cancel.store(false, Ordering::SeqCst);
+    let db = paths.db.clone();
+    let cancel = state.cancel.clone();
+
+    let result = async {
+        let db2 = db.clone();
+        let items = blocking(move || {
+            let conn = library::open(&db2)?;
+            let lib = library::load(&conn)?;
+            let fresh: std::collections::HashSet<String> = if force {
+                Default::default()
+            } else {
+                library::load_checks(&conn)?
+                    .into_iter()
+                    .filter(|c| model::now_ms() - c.checked_at < CHECK_FRESH_MS)
+                    .map(|c| c.url_key)
+                    .collect()
+            };
+            let mut seen = std::collections::HashSet::new();
+            let items: Vec<(String, String)> = lib
+                .nodes
+                .into_iter()
+                .filter_map(|n| Some((n.url_key?, n.url?)))
+                .filter(|(k, _)| match &only {
+                    Some(o) => o.contains(k),
+                    None => true,
+                })
+                .filter(|(k, _)| only.is_some() || !fresh.contains(k))
+                .filter(|(k, _)| seen.insert(k.clone()))
+                .collect();
+            Ok(items)
+        })
+        .await?;
+
+        let results = linkcheck::check_all(items, cancel, |p| {
+            let _ = app.emit("linkcheck-progress", p);
+        })
+        .await
+        .map_err(err)?;
+
+        let all = blocking(move || {
+            let mut conn = library::open(&db)?;
+            library::save_checks(&mut conn, &results)?;
+            library::load_checks(&conn)
+        })
+        .await?;
+        Ok::<_, String>(all)
+    }
+    .await;
+
+    state.running.store(false, Ordering::SeqCst);
+    result
+}
+
+#[tauri::command]
+fn cancel_link_check(state: tauri::State<'_, LinkCheckState>) {
+    state.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[tauri::command]
 async fn list_backups(paths: tauri::State<'_, Paths>) -> CmdResult<Vec<Backup>> {
     let root = paths.backups.clone();
     blocking(move || backup::list(&root)).await
@@ -233,6 +332,7 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             app.manage(Paths { db: dir.join("library.db"), backups: dir.join("backups") });
+            app.manage(LinkCheckState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -246,6 +346,9 @@ pub fn run() {
             ai_set_key,
             ai_clear_key,
             ai_complete,
+            get_link_checks,
+            check_links,
+            cancel_link_check,
             list_backups,
             create_backup,
             restore_backup,
