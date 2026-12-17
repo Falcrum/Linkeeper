@@ -3,6 +3,7 @@ import { AlertTriangle, ArchiveRestore, CalendarClock, FolderOpen, Hand, Info, L
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Button, Card, Checkbox, Dialog, Skeleton, useToast } from "../components/ui";
 import { backupsApi, runningBrowsers } from "../lib/backups";
+import { closeBrowsers, launchBrowsers } from "../lib/procs";
 import { browserMeta } from "../lib/browsers";
 import { spring, stagger, staggerItem } from "../lib/motion";
 import { isTauri } from "../lib/tauri";
@@ -211,16 +212,28 @@ function RestoreDialog({ backup, onClose, onDone }: { backup: Backup | null; onC
   const run = async () => {
     if (!backup) return;
     setBusy(true);
-    setRunning(null);
     setError(null);
+    // Gdy wcześniej wyszło, że przeglądarki są otwarte – zamykamy je za użytkownika.
+    let closed: string[] = [];
+    if (running) {
+      const res = await closeBrowsers(running.split(", "));
+      closed = res.closed;
+      if (res.stillRunning.length) {
+        setRunning(res.stillRunning.join(", "));
+        setBusy(false);
+        return;
+      }
+    }
+    setRunning(null);
     const all = selected.size === backup.entries.length;
     const only = all ? [] : [...selected];
     try {
       const res = await restore(backup.id, only);
+      await launchBrowsers(closed);
       onClose();
       onDone();
       toast.show({
-        text: `Przywrócono ${res.restored.length} ${res.restored.length === 1 ? "profil" : "profile"}. Uruchom przeglądarki ponownie.`,
+        text: `Przywrócono ${res.restored.length} ${res.restored.length === 1 ? "profil" : "profile"}${closed.length ? "" : ". Uruchom przeglądarki ponownie"}`,
         actionLabel: res.safetyBackupId ? "Cofnij" : undefined,
         onAction: res.safetyBackupId
           ? async () => {
@@ -260,7 +273,7 @@ function RestoreDialog({ backup, onClose, onDone }: { backup: Backup | null; onC
         <>
           <Button onClick={onClose}>Anuluj</Button>
           <Button variant="accent" icon={busy ? <Loader2 className="spin" /> : <RotateCcw />} onClick={run} disabled={busy || selected.size === 0}>
-            {running ? "Spróbuj ponownie" : `Przywróć (${selected.size})`}
+            {running ? "Zamknij je i przywróć" : `Przywróć (${selected.size})`}
           </Button>
         </>
       }
@@ -290,7 +303,7 @@ function RestoreDialog({ backup, onClose, onDone }: { backup: Backup | null; onC
             {running ? (
               <motion.div key="run" className="callout callout--danger" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring.snappy}>
                 <XCircle />
-                <div><b>Zamknij najpierw: {running}.</b> Przeglądarka nadpisałaby przywrócone zakładki przy zamykaniu. Potem kliknij „Spróbuj ponownie”.</div>
+                <div><b>Otwarte: {running}.</b> Przeglądarka nadpisałaby przywrócone zakładki przy zamykaniu. Kliknij „Zamknij je i przywróć” – zamknę je, przywrócę kopię i uruchomię je ponownie.</div>
               </motion.div>
             ) : error ? (
               <motion.div key="err" className="callout callout--danger" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><XCircle /><div>{error}</div></motion.div>

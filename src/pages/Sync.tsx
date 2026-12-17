@@ -3,11 +3,12 @@ import {
   AlertTriangle, ArchiveRestore, Check, ChevronDown, CircleX, CloudOff, History, Info, Loader2, Power, RefreshCw, Save, ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Button, Card, Dialog, useToast } from "../components/ui";
+import { Badge, Button, Card, Checkbox, Dialog, useToast } from "../components/ui";
 import { browserMeta } from "../lib/browsers";
 import { useLibrary } from "../lib/library";
 import { spring, stagger, staggerItem } from "../lib/motion";
 import type { RouteId } from "../lib/routes";
+import { closeBrowsers, launchBrowsers } from "../lib/procs";
 import { isTauri } from "../lib/tauri";
 import type { SyncPlan, WriteReport } from "../lib/types";
 import "./sync.css";
@@ -26,6 +27,9 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
   const [report, setReport] = useState<WriteReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showOps, setShowOps] = useState(false);
+  const [phase, setPhase] = useState<"closing" | "writing" | null>(null);
+  const [reopen, setReopen] = useState(true);
+  const [relaunched, setRelaunched] = useState(false);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -50,23 +54,43 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
     setConfirm(false);
     setWriting(true);
     setError(null);
+    let closed: string[] = [];
     try {
+      // Przeglądarki otwarte – zamykamy je za użytkownika (zgodził się w oknie potwierdzenia).
+      const open = [...new Set(running.map((i) => i.browser))];
+      if (open.length) {
+        setPhase("closing");
+        const res = await closeBrowsers(open);
+        closed = res.closed;
+        if (res.stillRunning.length) {
+          setError(`Nie udało się zamknąć: ${res.stillRunning.join(", ")}. Zamknij ręcznie i spróbuj ponownie.`);
+          refresh();
+          return;
+        }
+      }
+      setPhase("writing");
       const r = await writeToBrowsers();
       setReport(r);
       const ok = r.results.filter((x) => x.ok).length;
       toast.show({ text: r.synced ? "Zapisano zmiany we wszystkich przeglądarkach" : `Zapisano w ${ok} z ${r.results.length} profili` });
+      if (reopen && closed.length) {
+        await launchBrowsers(closed);
+        setRelaunched(true);
+      } else setRelaunched(false);
     } catch (e) {
       const msg = String(e);
       setError(msg.startsWith("RUNNING:") ? `Zamknij najpierw: ${msg.slice(8)}.` : msg);
       refresh();
     } finally {
       setWriting(false);
+      setPhase(null);
     }
   };
 
   const items = plan?.items ?? [];
   const running = items.filter((i) => i.running);
-  const blocked = running.length > 0 || items.some((i) => !i.found);
+  const blocked = items.some((i) => !i.found);
+  const runningNames = [...new Set(running.map((r) => r.browserName))];
   const totals = items.reduce((t, i) => ({ removed: t.removed + i.removedUrls, folders: t.folders + i.removedFolders, updated: t.updated + i.updatedUrls }), { removed: 0, folders: 0, updated: 0 });
 
   /* -------- Wynik zapisu -------- */
@@ -80,7 +104,7 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
           <h2 className="soon__title">{report.synced ? "Zapisane!" : "Zapisane częściowo"}</h2>
           <p className="soon__desc">
             {report.synced
-              ? "Przeglądarki mają już nowe zakładki. Możesz je teraz uruchomić."
+              ? relaunched ? "Przeglądarki mają już nowe zakładki – uruchomiłem je ponownie." : "Przeglądarki mają już nowe zakładki. Możesz je teraz uruchomić."
               : "Część profili się nie zapisała – ich zmiany nadal czekają i możesz spróbować ponownie. Udane zapisy są już w przeglądarkach."}
           </p>
           <motion.div className="sync-results" variants={stagger} initial="initial" animate="animate">
@@ -175,7 +199,7 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
                     <motion.span key="nf" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><Badge tone="danger"><CloudOff className="ico-inline" /> profil nie istnieje</Badge></motion.span>
                   ) : i.running ? (
                     <motion.span key="run" className="sync-profile__state" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}>
-                      <Badge tone="warning"><Power className="ico-inline" /> uruchomiona – zamknij ją</Badge>
+                      <Badge tone="warning"><Power className="ico-inline" /> otwarta – zamknę ją przy zapisie</Badge>
                     </motion.span>
                   ) : (
                     <motion.span key="ok" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}>
@@ -193,8 +217,7 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
         <div className="callout callout--info"><ShieldCheck /><div><b>Najpierw kopia zapasowa.</b> Przed zapisem zrobię kopię zakładek wszystkich tych profili – jednym kliknięciem przywrócisz stan sprzed zmian (Kopie zapasowe).</div></div>
         {running.length > 0 && (
           <div className="callout callout--warning"><Power /><div>
-            <b>Zamknij: {[...new Set(running.map((r) => r.browserName))].join(", ")}.</b> Przeglądarka nadpisałaby zmiany przy zamknięciu. Sprawdzam co kilka sekund.
-            {running.some((r) => r.browser === "edge") && " Edge często działa w tle – zamknij go też z zasobnika systemowego (lub wyłącz „Przyspieszenie uruchamiania” w jego ustawieniach)."}
+            <b>Otwarte: {runningNames.join(", ")}.</b> Przy zapisie zamknę je za Ciebie (przeglądarka nadpisałaby zmiany przy zamknięciu), a potem uruchomię ponownie – karty zwykle wracają same.
           </div></div>
         )}
         <div className="callout"><Info /><div>Jeśli masz włączoną <b>synchronizację konta</b> w Chrome, Edge lub Operze, serwer synchronizacji może przywrócić usunięte zakładki. Firefox Sync usunie je także na Twoich innych urządzeniach.</div></div>
@@ -203,7 +226,7 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
 
       <div className="sync-cta">
         <Button variant="accent" size="lg" icon={writing ? <Loader2 className="spin" /> : <Save />} disabled={blocked || writing || !items.length} onClick={() => setConfirm(true)}>
-          {writing ? "Zapisuję…" : "Zapisz do przeglądarek"}
+          {phase === "closing" ? `Zamykam ${runningNames.join(", ")}…` : writing ? "Zapisuję…" : runningNames.length ? "Zamknij przeglądarki i zapisz" : "Zapisz do przeglądarek"}
         </Button>
       </div>
 
@@ -211,12 +234,19 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
         open={confirm}
         onClose={() => setConfirm(false)}
         title="Zapisać zmiany w przeglądarkach?"
-        footer={<><Button onClick={() => setConfirm(false)}>Anuluj</Button><Button variant="accent" icon={<Save />} onClick={write}>Zrób kopię i zapisz</Button></>}
+        footer={<><Button onClick={() => setConfirm(false)}>Anuluj</Button><Button variant="accent" icon={runningNames.length ? <Power /> : <Save />} onClick={write}>{runningNames.length ? "Zamknij, zrób kopię i zapisz" : "Zrób kopię i zapisz"}</Button></>}
       >
         <p className="text-secondary">
           Zmienię zakładki w {items.length} {plural(items.length, "profilu", "profilach", "profilach")}: {items.map((i) => `${i.browserName} (${i.profileName})`).join(", ")}.
         </p>
+        {runningNames.length > 0 && (
+          <div className="callout callout--warning"><Power /><div>
+            <b>Zamknę: {runningNames.join(", ")}.</b> Najpierw tak, jak kliknięcie „X”; jeśli przeglądarka nie zareaguje (np. Edge działający w tle) – siłą.
+            Otwarte karty przeglądarki zwykle przywracają po ponownym uruchomieniu, ale niezapisany tekst w formularzach przepadnie.
+          </div></div>
+        )}
         <div className="callout callout--info"><ShieldCheck /><div>Najpierw powstanie kopia zapasowa. Po zapisie zmian z tej listy nie cofniesz już Ctrl+Z – tylko przywracając kopię.</div></div>
+        {runningNames.length > 0 && <div style={{ marginTop: 12 }}><Checkbox checked={reopen} onChange={setReopen}>Uruchom je ponownie po zapisie</Checkbox></div>}
       </Dialog>
     </div>
   );

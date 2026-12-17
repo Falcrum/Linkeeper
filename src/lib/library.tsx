@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { demoLibrary } from "./demo";
 import { countRedundant } from "./duplicates";
 import { applyOps } from "./ops";
+import { demoRunning } from "./procs";
 import { isTauri } from "./tauri";
 import type { BNode, Library, Op, OpRecord, PlanItem, ScanProgress, SyncPlan, WriteReport } from "./types";
 
@@ -91,7 +92,7 @@ function demoPlan(): SyncPlan {
     let it = per.get(key);
     if (!it) {
       const s = demoBase!.sources.find((x) => x.key === key)!;
-      it = { key, browser: s.browser, browserName: s.browserName, profileName: s.profileName, removedUrls: 0, removedFolders: 0, updatedUrls: 0, running: false, found: true };
+      it = { key, browser: s.browser, browserName: s.browserName, profileName: s.profileName, removedUrls: 0, removedFolders: 0, updatedUrls: 0, running: demoRunning.has(s.browser), found: true };
       per.set(key, it);
     }
     return it;

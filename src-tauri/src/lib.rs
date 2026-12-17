@@ -5,6 +5,7 @@ mod library;
 mod linkcheck;
 mod model;
 mod ops;
+mod procs;
 mod scan;
 mod urlnorm;
 mod writeback;
@@ -234,6 +235,49 @@ async fn check_links(
 #[tauri::command]
 fn cancel_link_check(state: tauri::State<'_, LinkCheckState>) {
     state.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn defs_for(keys: &[String]) -> Vec<&'static browsers::BrowserDef> {
+    browsers::BROWSERS.iter().filter(|d| keys.iter().any(|k| k == d.id || k == d.name)).collect()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CloseResult {
+    /// Id przeglądarek, które były uruchomione i zostały zamknięte – do ponownego uruchomienia.
+    closed: Vec<String>,
+    /// Nazwy przeglądarek, których nie udało się zamknąć.
+    still_running: Vec<String>,
+}
+
+/// Zamyka przeglądarki (po id lub nazwie): najpierw grzecznie, po kilku sekundach siłą.
+#[tauri::command]
+async fn close_browsers(browsers: Vec<String>) -> CmdResult<CloseResult> {
+    blocking(move || {
+        let defs = defs_for(&browsers);
+        let pairs: Vec<(&str, &str)> = defs.iter().map(|d| (d.id, d.exe)).collect();
+        let was_running = backup::running(&pairs);
+        let exes: Vec<&str> = defs.iter().filter(|d| was_running.iter().any(|r| r == d.id)).map(|d| d.exe).collect();
+        let left = procs::close(&exes, std::time::Duration::from_secs(8));
+        let closed = defs
+            .iter()
+            .filter(|d| was_running.iter().any(|r| r == d.id) && !left.iter().any(|e| e.eq_ignore_ascii_case(d.exe)))
+            .map(|d| d.id.to_string())
+            .collect();
+        let still_running = defs.iter().filter(|d| left.iter().any(|e| e.eq_ignore_ascii_case(d.exe))).map(|d| d.name.to_string()).collect();
+        Ok(CloseResult { closed, still_running })
+    })
+    .await
+}
+
+/// Uruchamia ponownie przeglądarki zamknięte wcześniej przez `close_browsers`.
+#[tauri::command]
+fn launch_browsers(browsers: Vec<String>) {
+    let mut exes: Vec<&str> = defs_for(&browsers).iter().map(|d| d.exe).collect();
+    exes.dedup();
+    for e in exes {
+        procs::launch(e);
+    }
 }
 
 #[derive(Serialize)]
@@ -497,6 +541,8 @@ pub fn run() {
             cancel_link_check,
             sync_plan,
             write_to_browsers,
+            close_browsers,
+            launch_browsers,
             list_backups,
             create_backup,
             restore_backup,

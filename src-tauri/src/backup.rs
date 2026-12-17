@@ -261,7 +261,7 @@ pub fn running(defs: &[(&str, &str)]) -> Vec<String> {
 }
 
 #[cfg(windows)]
-fn process_names() -> Vec<String> {
+pub(crate) fn process_names() -> Vec<String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let Ok(out) = std::process::Command::new("tasklist")
@@ -279,7 +279,7 @@ fn process_names() -> Vec<String> {
 }
 
 #[cfg(not(windows))]
-fn process_names() -> Vec<String> {
+pub(crate) fn process_names() -> Vec<String> {
     Vec::new()
 }
 
