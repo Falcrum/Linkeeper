@@ -39,7 +39,7 @@ src-tauri/       rdzeń w Rust, konfiguracja okna i instalatora
 | 3 | Martwe linki: sprawdzanie, usuwanie, aktualizacja przeniesionych adresów | ✅ |
 | 4 | Zapis do przeglądarek (Chromium, Firefox) z kopią zapasową | ✅ |
 | 5 | Instalator, deinstalator, automatyczne aktualizacje (podpis kodu – później) | ✅ |
-| 6 | Reorganizacja folderów i krótkie nazwy (silnik AI ✅: API Claude + most przez Claude/ChatGPT/Gemini/Grok) | ⏳ |
+| 6 | Reorganizacja folderów i krótkie nazwy (silnik AI ✅: API Claude + most przez Claude/ChatGPT/Gemini/Grok) | ✅ |
 | 7 | Rozszerzenie przeglądarki (zgodność z Sync) | |
 | 8 | Szlif | |
 

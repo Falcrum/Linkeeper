@@ -290,6 +290,9 @@ struct PlanItem {
     removed_urls: usize,
     removed_folders: usize,
     updated_urls: usize,
+    renamed: usize,
+    moved: usize,
+    new_folders: usize,
     running: bool,
     /// Profil nadal istnieje na dysku.
     found: bool,
@@ -323,6 +326,9 @@ fn build_plan(db: &std::path::Path) -> anyhow::Result<(SyncPlan, std::collection
                 removed_urls: c.removed_urls,
                 removed_folders: c.removed_folders,
                 updated_urls: c.set_url.len(),
+                renamed: c.set_title.len(),
+                moved: c.moves.len(),
+                new_folders: c.new_folders.len(),
                 running: running.iter().any(|r| r == &s.browser),
                 found: profiles.iter().any(|p| &p.key() == key),
             })
@@ -348,6 +354,9 @@ struct WriteResult {
     error: Option<String>,
     removed: usize,
     updated: usize,
+    renamed: usize,
+    moved: usize,
+    folders_created: usize,
     skipped_urls: usize,
 }
 
@@ -395,6 +404,9 @@ async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>
                 error: None,
                 removed: 0,
                 updated: 0,
+                renamed: 0,
+                moved: 0,
+                folders_created: 0,
                 skipped_urls: 0,
             };
             let backed_up = snapshot.entries.iter().any(|e| e.source_key == item.key);
@@ -412,6 +424,9 @@ async fn write_to_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>
                     res.ok = true;
                     res.removed = a.removed;
                     res.updated = a.updated;
+                    res.renamed = a.renamed;
+                    res.moved = a.moved;
+                    res.folders_created = a.folders_created;
                     res.skipped_urls = a.skipped_urls;
                 }
                 Err(e) => res.error = Some(format!("{e:#}")),

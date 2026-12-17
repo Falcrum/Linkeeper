@@ -189,11 +189,24 @@ export const aiKey = {
 
 /** Demo w przeglądarce: udaje model, żeby dało się obejrzeć interfejs bez klucza. */
 function demoAnswer(nodes: BNode[]): string {
+  const rules: [RegExp, string][] = [
+    [/meteo|ventusky|pogod|windy|burze|imgw/, "Pogoda/Prognozy"],
+    [/radar|blitz|lightning/, "Pogoda/Radary"],
+    [/allegro|amazon|ceneo|olx|ikea|empik/, "Zakupy"],
+    [/github|stackoverflow|mdn|npm|rust|developer|docs/, "Programowanie/Dokumentacja"],
+    [/youtube|netflix|spotify|twitch|filmweb/, "Rozrywka"],
+    [/wiki|britannica|sjp/, "Wiedza"],
+    [/bank|mbank|pko|revolut|ing\./, "Finanse"],
+    [/gmail|outlook|proton|mail/, "Poczta"],
+    [/news|onet|wp\.pl|bbc|tvn|gazeta/, "Wiadomości"],
+  ];
   return JSON.stringify({
     items: nodes.map((n, i) => {
       const d = domainOf(n.url);
       const base = d.split(".")[0] ?? d;
-      return { id: String(i + 1), name: base.charAt(0).toUpperCase() + base.slice(1), category: "Przykład/Demo", what: `Serwis ${d} (dane przykładowe).` };
+      const hay = `${d} ${n.title}`.toLowerCase();
+      const category = rules.find(([re]) => re.test(hay))?.[1] ?? "Inne";
+      return { id: String(i + 1), name: base.charAt(0).toUpperCase() + base.slice(1), category, what: `Serwis ${d} (dane przykładowe).` };
     }),
   });
 }

@@ -3,9 +3,12 @@
 //! Historia leży w SQLite obok skanu i jest nakładana na świeży skan, więc
 //! ponowne skanowanie nie gubi zmian. Cofanie = oznaczenie wpisu jako `undone`.
 //! Do przeglądarek zmiany trafiają dopiero przy synchronizacji (po backupie).
-use crate::model::Node;
+use crate::model::{Node, NodeKind};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+
+/// Prefiks natywnego id folderu utworzonego przez Linkeepera (jeszcze nie ma go w przeglądarce).
+pub const NEW_PREFIX: &str = "new:";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -14,12 +17,36 @@ pub enum Op {
     Remove { ids: Vec<String> },
     /// Zmienia adresy zakładek (np. na docelowy adres przekierowania).
     SetUrl { changes: Vec<UrlChange> },
+    /// Zmienia nazwy zakładek lub folderów.
+    Rename { changes: Vec<TitleChange> },
+    /// Przenosi zakładki do folderów tematycznych (tworząc brakujące) w każdym profilu.
+    #[serde(rename_all = "camelCase")]
+    Organize {
+        /// Gdzie utworzyć foldery tematyczne: `toolbar` (pasek zakładek) albo `other`.
+        root: String,
+        moves: Vec<MoveTo>,
+        /// Usuń foldery, które po przeniesieniu zostały puste.
+        prune_empty: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UrlChange {
     pub id: String,
     pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TitleChange {
+    pub id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MoveTo {
+    pub id: String,
+    /// Ścieżka folderów pod folderem głównym, np. `["Pogoda", "Radary"]`.
+    pub path: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -34,33 +61,47 @@ pub struct OpRecord {
     pub synced: bool,
 }
 
-/// Nakłada aktywne (niecofnięte) operacje na węzły ze skanu.
+/// Nakłada aktywne (niecofnięte, niezapisane) operacje na węzły ze skanu – po kolei.
 pub fn apply(mut nodes: Vec<Node>, ops: &[OpRecord]) -> Vec<Node> {
-    let mut removed: HashSet<&str> = HashSet::new();
-    let mut urls: HashMap<&str, &str> = HashMap::new();
     for r in ops.iter().filter(|r| !r.undone && !r.synced) {
-        match &r.op {
-            Op::Remove { ids } => removed.extend(ids.iter().map(String::as_str)),
-            Op::SetUrl { changes } => {
-                for c in changes {
-                    urls.insert(c.id.as_str(), c.url.as_str());
+        nodes = apply_one(nodes, &r.op);
+    }
+    nodes
+}
+
+fn apply_one(mut nodes: Vec<Node>, op: &Op) -> Vec<Node> {
+    match op {
+        Op::Remove { ids } => remove_subtrees(nodes, ids.iter().map(String::as_str).collect()),
+        Op::SetUrl { changes } => {
+            let m: HashMap<&str, &str> = changes.iter().map(|c| (c.id.as_str(), c.url.as_str())).collect();
+            for n in nodes.iter_mut().filter(|n| n.kind == NodeKind::Url) {
+                if let Some(u) = m.get(n.id.as_str()) {
+                    n.url = Some((*u).to_string());
+                    n.url_key = crate::urlnorm::url_key(u);
                 }
             }
+            nodes
         }
-    }
-    if !urls.is_empty() {
-        for n in nodes.iter_mut() {
-            if let Some(u) = urls.get(n.id.as_str()) {
-                n.url = Some((*u).to_string());
-                n.url_key = crate::urlnorm::url_key(u);
+        Op::Rename { changes } => {
+            let m: HashMap<&str, &str> = changes.iter().map(|c| (c.id.as_str(), c.title.as_str())).collect();
+            for n in nodes.iter_mut() {
+                if let Some(t) = m.get(n.id.as_str()) {
+                    let t = t.trim();
+                    if !t.is_empty() {
+                        n.title = t.to_string();
+                    }
+                }
             }
+            nodes
         }
+        Op::Organize { root, moves, prune_empty } => organize(nodes, root, moves, *prune_empty),
     }
+}
+
+fn remove_subtrees(nodes: Vec<Node>, removed: HashSet<&str>) -> Vec<Node> {
     if removed.is_empty() {
         return nodes;
     }
-
-    // Rozszerz o całe poddrzewa usuniętych folderów.
     let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
     for n in &nodes {
         if let Some(p) = &n.parent_id {
@@ -77,6 +118,111 @@ pub fn apply(mut nodes: Vec<Node>, ops: &[OpRecord]) -> Vec<Node> {
         }
     }
     nodes.into_iter().filter(|n| !all.contains(&n.id)).collect()
+}
+
+/// Folder główny profilu, w którym tworzymy foldery tematyczne.
+fn target_root<'a>(nodes: &'a [Node], source: &str, want: &str) -> Option<&'a Node> {
+    let order: &[&str] = if want == "other" { &["other", "unsorted", "menu", "toolbar"] } else { &["toolbar", "other", "unsorted", "menu"] };
+    order.iter().find_map(|r| nodes.iter().find(|n| n.source == source && n.parent_id.is_none() && n.root.as_deref() == Some(*r)))
+}
+
+fn organize(mut nodes: Vec<Node>, root: &str, moves: &[MoveTo], prune_empty: bool) -> Vec<Node> {
+    let idx: HashMap<String, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), i)).collect();
+    // Następna wolna pozycja w każdym folderze.
+    let mut next_pos: HashMap<String, u32> = HashMap::new();
+    for n in &nodes {
+        if let Some(p) = &n.parent_id {
+            let e = next_pos.entry(p.clone()).or_insert(0);
+            *e = (*e).max(n.position + 1);
+        }
+    }
+    let mut created: Vec<Node> = Vec::new();
+    // (rodzic, tytuł małymi literami) → id folderu – istniejące i nowe.
+    let mut folder_by_name: HashMap<(String, String), String> = HashMap::new();
+    for n in nodes.iter().filter(|n| n.kind == NodeKind::Folder) {
+        if let Some(p) = &n.parent_id {
+            folder_by_name.entry((p.clone(), n.title.trim().to_lowercase())).or_insert_with(|| n.id.clone());
+        }
+    }
+    let mut emptied: HashSet<String> = HashSet::new();
+    let sources: HashSet<String> = nodes.iter().map(|n| n.source.clone()).collect();
+    let roots: HashMap<String, String> =
+        sources.into_iter().filter_map(|s| target_root(&nodes, &s, root).map(|r| (s, r.id.clone()))).collect();
+
+    for m in moves {
+        let Some(&i) = idx.get(&m.id) else { continue };
+        if nodes[i].kind != NodeKind::Url {
+            continue;
+        }
+        let path: Vec<&str> = m.path.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+        if path.is_empty() {
+            continue;
+        }
+        let source = nodes[i].source.clone();
+        let Some(root_id) = roots.get(&source) else { continue };
+        let mut parent = root_id.clone();
+        let mut so_far = String::new();
+        for seg in &path {
+            so_far = if so_far.is_empty() { seg.to_string() } else { format!("{so_far}/{seg}") };
+            let key = (parent.clone(), seg.to_lowercase());
+            parent = match folder_by_name.get(&key) {
+                Some(id) => id.clone(),
+                None => {
+                    let id = format!("{source}/{NEW_PREFIX}{so_far}");
+                    let pos = next_pos.entry(parent.clone()).or_insert(0);
+                    created.push(Node {
+                        id: id.clone(),
+                        source: source.clone(),
+                        parent_id: Some(parent.clone()),
+                        kind: NodeKind::Folder,
+                        title: seg.to_string(),
+                        url: None,
+                        url_key: None,
+                        date_added: Some(crate::model::now_ms()),
+                        position: *pos,
+                        root: None,
+                    });
+                    *pos += 1;
+                    folder_by_name.insert(key, id.clone());
+                    id
+                }
+            };
+        }
+        if nodes[i].parent_id.as_deref() == Some(parent.as_str()) {
+            continue;
+        }
+        if let Some(old) = nodes[i].parent_id.take() {
+            emptied.insert(old);
+        }
+        let pos = next_pos.entry(parent.clone()).or_insert(0);
+        nodes[i].parent_id = Some(parent);
+        nodes[i].position = *pos;
+        *pos += 1;
+    }
+    nodes.extend(created);
+
+    if prune_empty {
+        // Usuwamy tylko foldery opróżnione przez to przeniesienie (i ich puste rodziców), nigdy główne.
+        loop {
+            let has_kids: HashSet<&str> = nodes.iter().filter_map(|n| n.parent_id.as_deref()).collect();
+            let gone: HashSet<String> = nodes
+                .iter()
+                .filter(|n| n.kind == NodeKind::Folder && n.parent_id.is_some() && n.root.is_none())
+                .filter(|n| emptied.contains(&n.id) && !has_kids.contains(n.id.as_str()))
+                .map(|n| n.id.clone())
+                .collect();
+            if gone.is_empty() {
+                break;
+            }
+            for n in nodes.iter().filter(|n| gone.contains(&n.id)) {
+                if let Some(p) = &n.parent_id {
+                    emptied.insert(p.clone());
+                }
+            }
+            nodes.retain(|n| !gone.contains(&n.id));
+        }
+    }
+    nodes
 }
 
 #[cfg(test)]
@@ -147,5 +293,65 @@ mod tests {
         assert_eq!(n.url_key.as_deref(), Some("ventusky.com/pl"));
         let undone = apply(base, &[op(true)]);
         assert_ne!(undone.iter().find(|n| n.id == id).unwrap().url.as_deref(), Some("https://www.ventusky.com/pl"));
+    }
+
+    fn op(op: Op) -> OpRecord {
+        OpRecord { seq: 1, label: "x".into(), op, created_at: 0, undone: false, synced: false }
+    }
+
+    fn mv(base: &[Node], titles: &[&str], path: &[&str]) -> Vec<MoveTo> {
+        titles
+            .iter()
+            .map(|t| MoveTo {
+                id: base.iter().find(|n| n.title.starts_with(t)).unwrap().id.clone(),
+                path: path.iter().map(|s| s.to_string()).collect(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rename_changes_titles_and_ignores_blank() {
+        let base = nodes();
+        let id = base.iter().find(|n| n.title == "Ventusky").unwrap().id.clone();
+        let other = base.iter().find(|n| n.title == "POGODA").unwrap().id.clone();
+        let after = apply(base, &[op(Op::Rename { changes: vec![TitleChange { id: id.clone(), title: " Radar ".into() }, TitleChange { id: other.clone(), title: "  ".into() }] })]);
+        assert_eq!(after.iter().find(|n| n.id == id).unwrap().title, "Radar");
+        assert_eq!(after.iter().find(|n| n.id == other).unwrap().title, "POGODA");
+    }
+
+    #[test]
+    fn organize_reuses_existing_folder_and_creates_missing_ones() {
+        let base = nodes();
+        let moves = mv(&base, &["meteo.pl", "RADAR"], &["Pogoda", "Radary"]);
+        let after = apply(base.clone(), &[op(Op::Organize { root: "toolbar".into(), moves, prune_empty: true })]);
+        let pogoda = after.iter().find(|n| n.title == "POGODA").expect("istniejący folder zostaje (ma podfolder)");
+        let radary = after.iter().find(|n| n.title == "Radary").unwrap();
+        assert!(radary.id.contains("/new:"), "nowy folder ma tymczasowe id");
+        assert_eq!(radary.parent_id.as_deref(), Some(pogoda.id.as_str()), "nazwa dopasowana bez względu na wielkość liter");
+        let kids: Vec<_> = after.iter().filter(|n| n.parent_id.as_deref() == Some(radary.id.as_str())).collect();
+        assert_eq!(kids.len(), 2);
+        assert_eq!(after.len(), base.len() + 1);
+    }
+
+    #[test]
+    fn organize_prunes_only_emptied_folders_and_is_undoable() {
+        let base = nodes();
+        let moves = mv(&base, &["meteo.pl", "RADAR"], &["Narzędzia"]);
+        let rec_on = op(Op::Organize { root: "toolbar".into(), moves: moves.clone(), prune_empty: true });
+        let after = apply(base.clone(), &[rec_on.clone()]);
+        assert!(!after.iter().any(|n| n.title == "POGODA"), "opróżniony folder usunięty");
+        assert!(after.iter().any(|n| n.title == "Other bookmarks"), "puste foldery główne zostają");
+        let kept = apply(base.clone(), &[op(Op::Organize { root: "toolbar".into(), moves, prune_empty: false })]);
+        assert!(kept.iter().any(|n| n.title == "POGODA"));
+        let undone = OpRecord { undone: true, ..rec_on };
+        assert_eq!(apply(base.clone(), &[undone]), base);
+    }
+
+    #[test]
+    fn organize_json_shape_is_stable() {
+        let o = Op::Organize { root: "toolbar".into(), moves: vec![MoveTo { id: "a".into(), path: vec!["X".into()] }], prune_empty: true };
+        let v = serde_json::to_value(&o).unwrap();
+        assert_eq!(v["type"], "organize");
+        assert_eq!(v["pruneEmpty"], true);
     }
 }

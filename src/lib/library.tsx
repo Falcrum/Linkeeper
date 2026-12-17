@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { demoLibrary } from "./demo";
 import { countRedundant } from "./duplicates";
-import { applyOps } from "./ops";
+import { applyOps, NEW_PREFIX } from "./ops";
 import { demoRunning } from "./procs";
 import { isTauri } from "./tauri";
 import type { BNode, Library, Op, OpRecord, PlanItem, ScanProgress, SyncPlan, WriteReport } from "./types";
@@ -92,7 +92,7 @@ function demoPlan(): SyncPlan {
     let it = per.get(key);
     if (!it) {
       const s = demoBase!.sources.find((x) => x.key === key)!;
-      it = { key, browser: s.browser, browserName: s.browserName, profileName: s.profileName, removedUrls: 0, removedFolders: 0, updatedUrls: 0, running: demoRunning.has(s.browser), found: true };
+      it = { key, browser: s.browser, browserName: s.browserName, profileName: s.profileName, removedUrls: 0, removedFolders: 0, updatedUrls: 0, renamed: 0, moved: 0, newFolders: 0, running: demoRunning.has(s.browser), found: true };
       per.set(key, it);
     }
     return it;
@@ -102,8 +102,13 @@ function demoPlan(): SyncPlan {
     if (!a) {
       if (n.kind === "url") item(n.source).removedUrls++;
       else item(n.source).removedFolders++;
-    } else if (n.kind === "url" && a.url !== n.url) item(n.source).updatedUrls++;
+      continue;
+    }
+    if (n.kind === "url" && a.url !== n.url) item(n.source).updatedUrls++;
+    if (a.title !== n.title) item(n.source).renamed++;
+    if (a.parentId !== n.parentId) item(n.source).moved++;
   }
+  for (const n of after) if (n.id.includes(`/${NEW_PREFIX}`)) item(n.source).newFolders++;
   return { items: [...per.values()], pendingOps: pendingOps.length };
 }
 
@@ -233,7 +238,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     const lib = demoAssemble();
     setLibrary(lib);
     return {
-      results: plan.items.map((i) => ({ key: i.key, browserName: i.browserName, profileName: i.profileName, ok: true, error: null, removed: i.removedUrls, updated: i.updatedUrls, skippedUrls: 0 })),
+      results: plan.items.map((i) => ({ key: i.key, browserName: i.browserName, profileName: i.profileName, ok: true, error: null, removed: i.removedUrls, updated: i.updatedUrls, renamed: i.renamed, moved: i.moved, foldersCreated: i.newFolders, skippedUrls: 0 })),
       backupId: `${Date.now()}-before-write`,
       synced: true,
       library: lib,

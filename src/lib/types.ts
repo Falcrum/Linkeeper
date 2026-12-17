@@ -85,7 +85,9 @@ export interface RestoreResult {
 
 export type Op =
   | { type: "remove"; ids: string[] }
-  | { type: "setUrl"; changes: { id: string; url: string }[] };
+  | { type: "setUrl"; changes: { id: string; url: string }[] }
+  | { type: "rename"; changes: { id: string; title: string }[] }
+  | { type: "organize"; root: "toolbar" | "other"; moves: { id: string; path: string[] }[]; pruneEmpty: boolean };
 
 export interface OpRecord {
   seq: number;
@@ -122,6 +124,9 @@ export interface PlanItem {
   removedUrls: number;
   removedFolders: number;
   updatedUrls: number;
+  renamed: number;
+  moved: number;
+  newFolders: number;
   running: boolean;
   found: boolean;
 }
@@ -139,6 +144,9 @@ export interface WriteResult {
   error: string | null;
   removed: number;
   updated: number;
+  renamed: number;
+  moved: number;
+  foldersCreated: number;
   skippedUrls: number;
 }
 

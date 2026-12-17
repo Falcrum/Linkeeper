@@ -91,7 +91,10 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
   const running = items.filter((i) => i.running);
   const blocked = items.some((i) => !i.found);
   const runningNames = [...new Set(running.map((r) => r.browserName))];
-  const totals = items.reduce((t, i) => ({ removed: t.removed + i.removedUrls, folders: t.folders + i.removedFolders, updated: t.updated + i.updatedUrls }), { removed: 0, folders: 0, updated: 0 });
+  const totals = items.reduce(
+    (t, i) => ({ removed: t.removed + i.removedUrls, folders: t.folders + i.removedFolders, updated: t.updated + i.updatedUrls, renamed: t.renamed + i.renamed, moved: t.moved + i.moved }),
+    { removed: 0, folders: 0, updated: 0, renamed: 0, moved: 0 },
+  );
 
   /* -------- Wynik zapisu -------- */
   if (report) {
@@ -117,7 +120,7 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
                     <div><b>{r.browserName}</b> · {r.profileName}</div>
                     <div className="text-caption">
                       {r.ok
-                        ? [r.removed && `usunięto ${num.format(r.removed)}`, r.updated && `zmieniono adres ${num.format(r.updated)}`, r.skippedUrls && `pominięto ${r.skippedUrls} zmian adresów`].filter(Boolean).join(" · ") || "bez zmian"
+                        ? [r.removed && `usunięto ${num.format(r.removed)}`, r.updated && `zmieniono adres ${num.format(r.updated)}`, r.renamed && `nowe nazwy ${num.format(r.renamed)}`, r.foldersCreated && `nowe foldery ${num.format(r.foldersCreated)}`, r.moved && `przeniesiono ${num.format(r.moved)}`, r.skippedUrls && `pominięto ${r.skippedUrls} zmian adresów`].filter(Boolean).join(" · ") || "bez zmian"
                         : r.error}
                     </div>
                   </div>
@@ -158,9 +161,11 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
       <Card className="sync-summary">
         <div className="sync-summary__row">
           <div className="sync-summary__nums">
-            <Stat value={totals.removed} label={plural(totals.removed, "zakładka do usunięcia", "zakładki do usunięcia", "zakładek do usunięcia")} tone="danger" />
-            {totals.folders > 0 && <Stat value={totals.folders} label={plural(totals.folders, "folder", "foldery", "folderów")} tone="danger" />}
-            <Stat value={totals.updated} label={plural(totals.updated, "nowy adres", "nowe adresy", "nowych adresów")} tone="accent" />
+            {(totals.removed > 0 || !(totals.renamed || totals.moved || totals.updated)) && <Stat value={totals.removed} label={plural(totals.removed, "zakładka do usunięcia", "zakładki do usunięcia", "zakładek do usunięcia")} tone="danger" />}
+            {totals.folders > 0 && <Stat value={totals.folders} label={plural(totals.folders, "folder do usunięcia", "foldery do usunięcia", "folderów do usunięcia")} tone="danger" />}
+            {totals.updated > 0 && <Stat value={totals.updated} label={plural(totals.updated, "nowy adres", "nowe adresy", "nowych adresów")} tone="accent" />}
+            {totals.renamed > 0 && <Stat value={totals.renamed} label={plural(totals.renamed, "nowa nazwa", "nowe nazwy", "nowych nazw")} tone="accent" />}
+            {totals.moved > 0 && <Stat value={totals.moved} label={plural(totals.moved, "przeniesiona", "przeniesione", "przeniesionych")} tone="neutral" />}
             <Stat value={items.length} label={plural(items.length, "profil przeglądarki", "profile przeglądarek", "profili przeglądarek")} tone="neutral" />
           </div>
           <Button variant="subtle" icon={<RefreshCw className={refreshing ? "spin" : ""} />} onClick={refresh}>Odśwież</Button>
@@ -192,6 +197,9 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
                     {i.removedUrls > 0 && <Badge tone="danger">−{num.format(i.removedUrls)} {plural(i.removedUrls, "zakładka", "zakładki", "zakładek")}</Badge>}
                     {i.removedFolders > 0 && <Badge tone="danger">−{num.format(i.removedFolders)} {plural(i.removedFolders, "folder", "foldery", "folderów")}</Badge>}
                     {i.updatedUrls > 0 && <Badge tone="accent">{num.format(i.updatedUrls)} {plural(i.updatedUrls, "nowy adres", "nowe adresy", "nowych adresów")}</Badge>}
+                    {i.renamed > 0 && <Badge tone="accent">{num.format(i.renamed)} {plural(i.renamed, "nowa nazwa", "nowe nazwy", "nowych nazw")}</Badge>}
+                    {i.newFolders > 0 && <Badge tone="success">+{num.format(i.newFolders)} {plural(i.newFolders, "folder", "foldery", "folderów")}</Badge>}
+                    {i.moved > 0 && <Badge>{num.format(i.moved)} {plural(i.moved, "przeniesiona", "przeniesione", "przeniesionych")}</Badge>}
                   </div>
                 </div>
                 <AnimatePresence mode="wait" initial={false}>

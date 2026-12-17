@@ -22,6 +22,9 @@ import { UpdaterProvider } from "./lib/updater";
 import "./pages/duplicates.css";
 import { Settings } from "./pages/Settings";
 import { Sync } from "./pages/Sync";
+import { Rename } from "./pages/Rename";
+import { Organize } from "./pages/Organize";
+import { SuggestionsProvider } from "./lib/suggestions";
 import "./pages/pages.css";
 
 export default function App() {
@@ -49,6 +52,7 @@ export default function App() {
           <LibraryProvider>
           <LinkCheckProvider>
           <UpdaterProvider>
+          <SuggestionsProvider>
             <UpdateNotifier onOpen={openSettings} />
             <div className="app">
               <TitleBar onSearch={() => setPaletteOpen(true)} />
@@ -72,6 +76,8 @@ export default function App() {
                       {route === "duplicates" && <Duplicates />}
                       {route === "deadlinks" && <DeadLinks />}
                       {route === "sync" && <Sync onNavigate={navigate} />}
+                      {route === "rename" && <Rename onNavigate={navigate} />}
+                      {route === "organize" && <Organize onNavigate={navigate} />}
                       {r.phase && <ComingSoon route={r} />}
                     </motion.div>
                   </AnimatePresence>
@@ -80,6 +86,7 @@ export default function App() {
               </main>
             </div>
             <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={navigate} />
+          </SuggestionsProvider>
           </UpdaterProvider>
           </LinkCheckProvider>
           </LibraryProvider>

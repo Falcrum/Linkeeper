@@ -3,13 +3,25 @@
 //! Zmiany liczymy jako różnicę: ostatni skan vs. skan z nałożonymi oczekującymi operacjami.
 //! Dzięki temu zapis jest idempotentny – ponowienie po częściowej porażce niczego nie psuje.
 //! Zapis zawsze poprzedza kopia zapasowa (robi ją wywołujący) i wymaga zamkniętej przeglądarki.
+//!
+//! Kolejność w obu formatach: nazwy i adresy → nowe foldery → przeniesienia → usunięcia.
+//! Przeniesienia idą przed usunięciami, bo opróżniony folder może zostać usunięty.
 use crate::model::{now_ms, Node, NodeKind};
-use crate::ops::{self, OpRecord};
+use crate::ops::{self, OpRecord, NEW_PREFIX};
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewFolder {
+    /// Natywne id tymczasowe (`new:Ścieżka/Folderu`).
+    pub id: String,
+    /// Natywne id rodzica – istniejącego albo innego nowego folderu.
+    pub parent: String,
+    pub title: String,
+}
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Changes {
@@ -17,18 +29,28 @@ pub struct Changes {
     pub remove: Vec<String>,
     /// Natywne id zakładki → nowy adres.
     pub set_url: BTreeMap<String, String>,
+    /// Natywne id → nowa nazwa.
+    pub set_title: BTreeMap<String, String>,
+    /// Foldery do utworzenia – rodzice przed dziećmi.
+    pub new_folders: Vec<NewFolder>,
+    /// (natywne id, natywne id nowego rodzica) – w kolejności docelowej.
+    pub moves: Vec<(String, String)>,
     pub removed_urls: usize,
     pub removed_folders: usize,
 }
 
 impl Changes {
     pub fn is_empty(&self) -> bool {
-        self.remove.is_empty() && self.set_url.is_empty()
+        self.remove.is_empty() && self.set_url.is_empty() && self.set_title.is_empty() && self.new_folders.is_empty() && self.moves.is_empty()
     }
 }
 
-fn native_id(n: &Node) -> &str {
-    n.id.strip_prefix(&format!("{}/", n.source)).unwrap_or(&n.id)
+fn native(id: &str, source: &str) -> String {
+    id.strip_prefix(&format!("{source}/")).unwrap_or(id).to_string()
+}
+
+fn native_id(n: &Node) -> String {
+    native(&n.id, &n.source)
 }
 
 /// Zmiany do zapisania, pogrupowane po kluczu źródła (profilu przeglądarki).
@@ -47,18 +69,41 @@ pub fn diff(base: &[Node], ops: &[OpRecord]) -> BTreeMap<String, Changes> {
             }
             let parent_removed = n.parent_id.as_deref().is_some_and(|p| removed.contains(p));
             if !parent_removed {
-                c.remove.push(native_id(n).to_string());
+                c.remove.push(native_id(n));
             }
-        } else if n.kind == NodeKind::Url {
-            if let Some(a) = after_by_id.get(n.id.as_str()) {
-                if a.url != n.url {
-                    if let Some(u) = &a.url {
-                        out.entry(n.source.clone()).or_default().set_url.insert(native_id(n).to_string(), u.clone());
-                    }
-                }
+            continue;
+        }
+        let Some(a) = after_by_id.get(n.id.as_str()) else { continue };
+        if n.kind == NodeKind::Url && a.url != n.url {
+            if let Some(u) = &a.url {
+                out.entry(n.source.clone()).or_default().set_url.insert(native_id(n), u.clone());
             }
         }
+        if a.title != n.title {
+            out.entry(n.source.clone()).or_default().set_title.insert(native_id(n), a.title.clone());
+        }
     }
+
+    // Nowe foldery: rodzice przed dziećmi (krótsza ścieżka = wyżej).
+    let mut created: Vec<&Node> = after.iter().filter(|n| n.id.contains(&format!("/{NEW_PREFIX}"))).collect();
+    created.sort_by_key(|n| (n.id.matches('/').count(), n.position));
+    for n in created {
+        let Some(p) = &n.parent_id else { continue };
+        out.entry(n.source.clone()).or_default().new_folders.push(NewFolder { id: native_id(n), parent: native(p, &n.source), title: n.title.clone() });
+    }
+
+    // Przeniesienia: węzły ze skanu, które mają innego rodzica – w kolejności pozycji docelowej.
+    let base_parent: HashMap<&str, Option<&str>> = base.iter().map(|n| (n.id.as_str(), n.parent_id.as_deref())).collect();
+    let mut moved: Vec<&Node> = after
+        .iter()
+        .filter(|a| base_parent.get(a.id.as_str()).is_some_and(|p| *p != a.parent_id.as_deref()))
+        .collect();
+    moved.sort_by_key(|a| (a.parent_id.clone(), a.position));
+    for a in moved {
+        let Some(p) = &a.parent_id else { continue };
+        out.entry(a.source.clone()).or_default().moves.push((native_id(a), native(p, &a.source)));
+    }
+
     out.retain(|_, c| !c.is_empty());
     out
 }
@@ -67,6 +112,9 @@ pub fn diff(base: &[Node], ops: &[OpRecord]) -> BTreeMap<String, Changes> {
 pub struct Applied {
     pub removed: usize,
     pub updated: usize,
+    pub renamed: usize,
+    pub moved: usize,
+    pub folders_created: usize,
     /// Zmiany adresów, których nie dało się bezpiecznie zapisać (Firefox, patrz `url_hash`).
     pub skipped_urls: usize,
 }
@@ -77,36 +125,156 @@ fn chromium_id(v: &Value) -> Option<String> {
     v.get("guid").and_then(Value::as_str).or_else(|| v.get("id").and_then(Value::as_str)).map(str::to_string)
 }
 
-fn walk_chromium(v: &mut Value, ch: &Changes, remove: &HashSet<&str>, done: &mut Applied) {
-    if v.get("type").and_then(Value::as_str) == Some("url") {
-        if let Some(u) = chromium_id(v).and_then(|id| ch.set_url.get(&id)) {
-            v["url"] = json!(u);
-            done.updated += 1;
+fn matches(v: &Value, id: &str) -> bool {
+    v.get("guid").and_then(Value::as_str) == Some(id) || v.get("id").and_then(Value::as_str) == Some(id)
+}
+
+fn edit_chromium(v: &mut Value, ch: &Changes, done: &mut Applied) {
+    if let Some(id) = chromium_id(v) {
+        if v.get("type").and_then(Value::as_str) == Some("url") {
+            if let Some(u) = ch.set_url.get(&id) {
+                v["url"] = json!(u);
+                done.updated += 1;
+            }
+        }
+        if let Some(t) = ch.set_title.get(&id) {
+            v["name"] = json!(t);
+            done.renamed += 1;
         }
     }
     if let Some(children) = v.get_mut("children").and_then(Value::as_array_mut) {
-        children.retain(|c| {
-            let rm = chromium_id(c).is_some_and(|id| remove.contains(id.as_str()));
-            if rm {
-                done.removed += 1;
-            }
-            !rm
-        });
         for c in children.iter_mut() {
-            walk_chromium(c, ch, remove, done);
+            edit_chromium(c, ch, done);
         }
     }
+}
+
+/// Usuwa z drzewa węzły o podanych id i oddaje je (zachowując kolejność znalezienia).
+fn detach(v: &mut Value, ids: &HashSet<&str>, out: &mut HashMap<String, Value>) -> usize {
+    let mut n = 0;
+    if let Some(children) = v.get_mut("children").and_then(Value::as_array_mut) {
+        let mut keep = Vec::with_capacity(children.len());
+        for c in children.drain(..) {
+            match chromium_id(&c).filter(|id| ids.contains(id.as_str())) {
+                Some(id) => {
+                    out.insert(id, c);
+                    n += 1;
+                }
+                None => keep.push(c),
+            }
+        }
+        *children = keep;
+        for c in children.iter_mut() {
+            n += detach(c, ids, out);
+        }
+    }
+    n
+}
+
+fn find_mut<'a>(v: &'a mut Value, id: &str) -> Option<&'a mut Value> {
+    if matches(v, id) {
+        return Some(v);
+    }
+    v.get_mut("children")?.as_array_mut()?.iter_mut().find_map(|c| find_mut(c, id))
+}
+
+fn max_numeric_id(v: &Value) -> u64 {
+    let own = v.get("id").and_then(Value::as_str).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let kids = v.get("children").and_then(Value::as_array).map(|c| c.iter().map(max_numeric_id).max().unwrap_or(0)).unwrap_or(0);
+    own.max(kids)
+}
+
+fn chromium_now() -> String {
+    // Mikrosekundy od 1601-01-01 (format Chromium).
+    ((now_ms() + 11_644_473_600_000) * 1000).to_string()
+}
+
+fn uuid_v4() -> String {
+    let a = random_u64();
+    let b = random_u64();
+    let hex = format!("{a:016x}{b:016x}");
+    format!("{}-{}-4{}-{}{}-{}", &hex[0..8], &hex[8..12], &hex[13..16], ["8", "9", "a", "b"][(b & 3) as usize], &hex[17..20], &hex[20..32])
+}
+
+fn random_u64() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_i64(now_ms());
+    h.finish()
 }
 
 /// Nakłada zmiany na zawartość pliku `Bookmarks`. Zwraca nowy JSON.
 pub fn apply_chromium(json_text: &str, ch: &Changes) -> Result<(String, Applied)> {
     let mut root: Value = serde_json::from_str(json_text).context("plik zakładek nie jest poprawnym JSON-em")?;
-    let remove: HashSet<&str> = ch.remove.iter().map(String::as_str).collect();
     let mut done = Applied::default();
     let roots = root.get_mut("roots").and_then(Value::as_object_mut).context("brak sekcji „roots” w pliku zakładek")?;
+
+    // 1. Nazwy i adresy.
     for r in roots.values_mut() {
-        walk_chromium(r, ch, &remove, &mut done);
+        edit_chromium(r, ch, &mut done);
     }
+
+    // 2. Odczep przenoszone węzły (zanim usuniemy ich stare foldery).
+    let moving: HashSet<&str> = ch.moves.iter().map(|(id, _)| id.as_str()).collect();
+    let mut detached: HashMap<String, Value> = HashMap::new();
+    for r in roots.values_mut() {
+        detach(r, &moving, &mut detached);
+    }
+
+    // 3. Usuń.
+    let remove: HashSet<&str> = ch.remove.iter().map(String::as_str).collect();
+    let mut trash = HashMap::new();
+    for r in roots.values_mut() {
+        done.removed += detach(r, &remove, &mut trash);
+    }
+
+    // 4. Nowe foldery – idempotentnie: jeśli folder o tej nazwie już jest u rodzica, używamy go.
+    let mut next_id = roots.values().map(max_numeric_id).max().unwrap_or(0) + 1;
+    let mut alias: HashMap<String, String> = HashMap::new(); // id tymczasowe → id w pliku
+    for f in &ch.new_folders {
+        let parent = alias.get(&f.parent).cloned().unwrap_or_else(|| f.parent.clone());
+        let Some(p) = roots.values_mut().find_map(|r| find_mut(r, &parent)) else { continue };
+        let kids = p.get_mut("children").and_then(Value::as_array_mut).context("rodzic nowego folderu nie jest folderem")?;
+        if let Some(existing) = kids.iter().find(|k| k.get("type").and_then(Value::as_str) == Some("folder") && k.get("name").and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(&f.title))) {
+            alias.insert(f.id.clone(), chromium_id(existing).unwrap_or_default());
+            continue;
+        }
+        let guid = uuid_v4();
+        let now = chromium_now();
+        let mut o = Map::new();
+        o.insert("children".into(), json!([]));
+        o.insert("date_added".into(), json!(now));
+        o.insert("date_last_used".into(), json!("0"));
+        o.insert("date_modified".into(), json!(now));
+        o.insert("guid".into(), json!(guid));
+        o.insert("id".into(), json!(next_id.to_string()));
+        o.insert("name".into(), json!(f.title));
+        o.insert("type".into(), json!("folder"));
+        next_id += 1;
+        kids.push(Value::Object(o));
+        alias.insert(f.id.clone(), guid);
+        done.folders_created += 1;
+    }
+
+    // 5. Wstaw przeniesione węzły na koniec nowych folderów.
+    for (id, parent) in &ch.moves {
+        let Some(node) = detached.remove(id) else { continue };
+        let parent = alias.get(parent).cloned().unwrap_or_else(|| parent.clone());
+        match roots.values_mut().find_map(|r| find_mut(r, &parent)).and_then(|p| p.get_mut("children")).and_then(Value::as_array_mut) {
+            Some(kids) => {
+                kids.push(node);
+                done.moved += 1;
+            }
+            None => anyhow::bail!("nie znalazłem folderu docelowego dla przenoszonej zakładki"),
+        }
+    }
+    // Węzły odczepione, ale bez celu (nie powinno się zdarzyć) – nie gubimy ich: wracają do „Inne”.
+    if !detached.is_empty() {
+        if let Some(kids) = roots.get_mut("other").and_then(|o| o.get_mut("children")).and_then(Value::as_array_mut) {
+            kids.extend(detached.into_values());
+        }
+    }
+
     // Suma kontrolna dotyczy starej zawartości. Chromium akceptuje plik bez niej i liczy ją od nowa.
     if let Some(o) = root.as_object_mut() {
         o.remove("checksum");
@@ -257,12 +425,89 @@ pub fn apply_gecko(conn: &mut Connection, ch: &Changes) -> Result<Applied> {
         }
         Ok(())
     };
-
-    for guid in &ch.remove {
-        let Some((id, parent)) = tx
+    let row_id = |tx: &Connection, guid: &str| -> Result<Option<(i64, i64)>> {
+        Ok(tx
             .query_row("SELECT id, parent FROM moz_bookmarks WHERE guid = ?1", [guid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
-            .optional()?
-        else {
+            .optional()?)
+    };
+    let next_position = |tx: &Connection, parent: i64| -> Result<i64> {
+        Ok(tx.query_row("SELECT COALESCE(MAX(position) + 1, 0) FROM moz_bookmarks WHERE parent = ?1", [parent], |r| r.get(0))?)
+    };
+
+    // 1. Nazwy.
+    for (guid, title) in &ch.set_title {
+        if let Some((id, _)) = row_id(&tx, guid)? {
+            tx.execute("UPDATE moz_bookmarks SET title = ?1 WHERE id = ?2", params![title, id])?;
+            touch(&tx, id)?;
+            done.renamed += 1;
+        }
+    }
+
+    // 2. Nowe foldery (idempotentnie – istniejący folder o tej nazwie u rodzica jest używany ponownie).
+    let mut alias: HashMap<String, i64> = HashMap::new();
+    for f in &ch.new_folders {
+        let parent = match alias.get(&f.parent) {
+            Some(id) => *id,
+            None => match row_id(&tx, &f.parent)? {
+                Some((id, _)) => id,
+                None => continue,
+            },
+        };
+        let existing: Option<i64> = tx
+            .query_row("SELECT id FROM moz_bookmarks WHERE parent = ?1 AND type = 2 AND lower(title) = lower(?2)", params![parent, f.title], |r| r.get(0))
+            .optional()?;
+        let id = match existing {
+            Some(id) => id,
+            None => {
+                let pos = next_position(&tx, parent)?;
+                let mut cols = vec!["type", "parent", "position", "title", "dateAdded", "guid"];
+                let mut vals: Vec<rusqlite::types::Value> = vec![2i64.into(), parent.into(), pos.into(), f.title.clone().into(), now_us.into(), new_guid().into()];
+                if modified {
+                    cols.push("lastModified");
+                    vals.push(now_us.into());
+                }
+                if sync_status {
+                    cols.push("syncStatus");
+                    vals.push(1i64.into()); // NEW
+                }
+                if counter {
+                    cols.push("syncChangeCounter");
+                    vals.push(1i64.into());
+                }
+                let marks = vec!["?"; cols.len()].join(", ");
+                tx.execute(&format!("INSERT INTO moz_bookmarks ({}) VALUES ({marks})", cols.join(", ")), rusqlite::params_from_iter(vals))?;
+                touch(&tx, parent)?;
+                done.folders_created += 1;
+                tx.last_insert_rowid()
+            }
+        };
+        alias.insert(f.id.clone(), id);
+    }
+
+    // 3. Przeniesienia – na koniec folderu docelowego.
+    for (guid, parent) in &ch.moves {
+        let Some((id, old_parent)) = row_id(&tx, guid)? else { continue };
+        let target = match alias.get(parent) {
+            Some(t) => *t,
+            None => match row_id(&tx, parent)? {
+                Some((t, _)) => t,
+                None => continue,
+            },
+        };
+        if target == old_parent {
+            continue;
+        }
+        let pos = next_position(&tx, target)?;
+        tx.execute("UPDATE moz_bookmarks SET parent = ?1, position = ?2 WHERE id = ?3", params![target, pos, id])?;
+        touch(&tx, id)?;
+        touch(&tx, target)?;
+        parents.insert(old_parent);
+        done.moved += 1;
+    }
+
+    // 4. Usunięcia.
+    for guid in &ch.remove {
+        let Some((id, parent)) = row_id(&tx, guid)? else {
             continue; // już usunięte – zapis jest idempotentny
         };
         parents.insert(parent);
@@ -290,7 +535,7 @@ pub fn apply_gecko(conn: &mut Connection, ch: &Changes) -> Result<Applied> {
         }
     }
 
-    // Firefox oczekuje ciągłej numeracji pozycji w folderze.
+    // 5. Firefox oczekuje ciągłej numeracji pozycji w folderze.
     for p in &parents {
         let ids: Vec<i64> = {
             let mut s = tx.prepare("SELECT id FROM moz_bookmarks WHERE parent = ?1 ORDER BY position")?;
@@ -300,9 +545,12 @@ pub fn apply_gecko(conn: &mut Connection, ch: &Changes) -> Result<Applied> {
         for (i, id) in ids.iter().enumerate() {
             tx.execute("UPDATE moz_bookmarks SET position = ?1 WHERE id = ?2 AND position != ?1", params![i as i64, id])?;
         }
-        touch(&tx, *p)?;
+        if row_exists(&tx, *p)? {
+            touch(&tx, *p)?;
+        }
     }
 
+    // 6. Adresy.
     if !ch.set_url.is_empty() {
         if verify_url_hash(&tx) {
             for (guid, url) in &ch.set_url {
@@ -335,6 +583,10 @@ pub fn apply_gecko(conn: &mut Connection, ch: &Changes) -> Result<Applied> {
 
     tx.commit()?;
     Ok(done)
+}
+
+fn row_exists(tx: &Connection, id: i64) -> Result<bool> {
+    Ok(tx.query_row("SELECT 1 FROM moz_bookmarks WHERE id = ?1", [id], |_| Ok(())).optional()?.is_some())
 }
 
 pub fn write_gecko(path: &Path, ch: &Changes) -> Result<Applied> {
@@ -380,7 +632,7 @@ mod tests {
             ..Default::default()
         };
         let (out, done) = apply_chromium(CHROME, &ch).unwrap();
-        assert_eq!(done, Applied { removed: 1, updated: 1, skipped_urls: 0 });
+        assert_eq!(done, Applied { removed: 1, updated: 1, ..Default::default() });
         assert!(!out.contains("\"checksum\""));
         let after = chromium::parse("c", &out).unwrap();
         assert!(!after.iter().any(|n| n.title == "POGODA" || n.title.starts_with("RADAR")));
@@ -458,7 +710,7 @@ mod tests {
             ..Default::default()
         };
         let done = apply_gecko(&mut c, &ch).unwrap();
-        assert_eq!(done, Applied { removed: 0, updated: 2, skipped_urls: 0 });
+        assert_eq!(done, Applied { updated: 2, ..Default::default() });
         let (url, hash, origin): (String, i64, Option<i64>) = c
             .query_row("SELECT p.url, p.url_hash, p.origin_id FROM moz_bookmarks b JOIN moz_places p ON p.id = b.fk WHERE b.guid = 'bmVentusky2'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .unwrap();
@@ -483,5 +735,117 @@ mod tests {
         assert!(h > 0 && h < (1i64 << 48));
         assert_eq!(h, url_hash("https://www.mozilla.org/"));
         assert_ne!(h, url_hash("http://www.mozilla.org/"));
+    }
+
+    fn organize_ops(base: &[Node]) -> Vec<OpRecord> {
+        let ids = |p: &str| base.iter().find(|n| n.title.starts_with(p)).unwrap().id.clone();
+        vec![
+            rec(Op::Rename { changes: vec![crate::ops::TitleChange { id: ids("Ventusky"), title: "Ventusky – radar".into() }] }),
+            rec(Op::Organize {
+                root: "toolbar".into(),
+                moves: vec![
+                    crate::ops::MoveTo { id: ids("meteo.pl"), path: vec!["Pogoda".into(), "Prognozy".into()] },
+                    crate::ops::MoveTo { id: ids("RADAR"), path: vec!["Pogoda".into(), "Radary".into()] },
+                    crate::ops::MoveTo { id: ids("Ventusky"), path: vec!["Pogoda".into(), "Radary".into()] },
+                ],
+                prune_empty: true,
+            }),
+        ]
+    }
+
+    #[test]
+    fn diff_lists_renames_new_folders_parents_first_and_moves() {
+        let base = chromium::parse("c", CHROME).unwrap();
+        let d = diff(&base, &organize_ops(&base));
+        let c = &d["c"];
+        assert_eq!(c.set_title.len(), 1);
+        // „Pogoda” pasuje do istniejącego „POGODA”, więc nowe są tylko podfoldery.
+        let titles: Vec<&str> = c.new_folders.iter().map(|f| f.title.as_str()).collect();
+        assert_eq!(titles, vec!["Prognozy", "Radary"]);
+        assert!(c.new_folders.iter().all(|f| f.parent == "f1"));
+        assert_eq!(c.moves.len(), 3);
+        assert!(c.remove.is_empty(), "POGODA ma podfoldery – nie jest pusty");
+    }
+
+    #[test]
+    fn chromium_organize_roundtrip() {
+        let base = chromium::parse("c", CHROME).unwrap();
+        let ch = diff(&base, &organize_ops(&base)).remove("c").unwrap();
+        let (out, done) = apply_chromium(CHROME, &ch).unwrap();
+        assert_eq!((done.renamed, done.folders_created, done.moved), (1, 2, 3));
+        let after = chromium::parse("c", &out).unwrap();
+        let radary = after.iter().find(|n| n.title == "Radary").unwrap();
+        let in_radary: Vec<&str> = after.iter().filter(|n| n.parent_id.as_deref() == Some(radary.id.as_str())).map(|n| n.title.as_str()).collect();
+        assert_eq!(in_radary.len(), 2);
+        assert!(in_radary.contains(&"Ventusky – radar"));
+        assert_eq!(after.len(), base.len() + 2);
+        // Unikalne numeryczne id w całym pliku.
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let mut ids = Vec::new();
+        fn collect(v: &Value, out: &mut Vec<String>) {
+            if let Some(id) = v.get("id").and_then(Value::as_str) { out.push(id.to_string()); }
+            if let Some(c) = v.get("children").and_then(Value::as_array) { for k in c { collect(k, out); } }
+        }
+        for r in v["roots"].as_object().unwrap().values() { collect(r, &mut ids); }
+        let n = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), n);
+        // Ponowne nałożenie nie tworzy drugiej kopii folderów.
+        let (again, d2) = apply_chromium(&out, &ch).unwrap();
+        assert_eq!(d2.folders_created, 0);
+        assert_eq!(chromium::parse("c", &again).unwrap().len(), after.len());
+    }
+
+    #[test]
+    fn chromium_prunes_emptied_folder_after_moving_out() {
+        let base = chromium::parse("c", CHROME).unwrap();
+        let ids = |p: &str| base.iter().find(|n| n.title.starts_with(p)).unwrap().id.clone();
+        let ops = vec![rec(Op::Organize {
+            root: "toolbar".into(),
+            moves: vec![
+                crate::ops::MoveTo { id: ids("meteo.pl"), path: vec!["Narzędzia".into()] },
+                crate::ops::MoveTo { id: ids("RADAR"), path: vec!["Narzędzia".into()] },
+            ],
+            prune_empty: true,
+        })];
+        let ch = diff(&base, &ops).remove("c").unwrap();
+        assert_eq!(ch.remove, vec!["f1".to_string()]);
+        let (out, _) = apply_chromium(CHROME, &ch).unwrap();
+        let after = chromium::parse("c", &out).unwrap();
+        assert!(!after.iter().any(|n| n.title == "POGODA"));
+        assert_eq!(after.iter().filter(|n| n.url.is_some()).count(), base.iter().filter(|n| n.url.is_some()).count(), "żadna zakładka nie zginęła");
+    }
+
+    #[test]
+    fn gecko_renames_creates_folders_and_moves() {
+        let mut c = firefox_db();
+        let ch = Changes {
+            set_title: [("bmMeteo2222".to_string(), "Meteo".to_string())].into(),
+            new_folders: vec![
+                NewFolder { id: "new:Radary".into(), parent: "toolbar_____".into(), title: "Radary".into() },
+                NewFolder { id: "new:Radary/Mapy".into(), parent: "new:Radary".into(), title: "Mapy".into() },
+            ],
+            moves: vec![("bmVentusky0".into(), "new:Radary/Mapy".into()), ("bmVentusky2".into(), "new:Radary/Mapy".into())],
+            remove: vec!["folderPogoda".into()],
+            ..Default::default()
+        };
+        let done = apply_gecko(&mut c, &ch).unwrap();
+        assert_eq!((done.renamed, done.folders_created, done.moved, done.removed), (1, 2, 2, 1));
+        let (radary, rpos): (i64, i64) = c.query_row("SELECT id, position FROM moz_bookmarks WHERE title = 'Mapy'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(rpos, 0);
+        let kids: Vec<(String, i64)> = c
+            .prepare("SELECT guid, position FROM moz_bookmarks WHERE parent = ?1 ORDER BY position").unwrap()
+            .query_map([radary], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().flatten().collect();
+        assert_eq!(kids, vec![("bmVentusky0".into(), 0), ("bmVentusky2".into(), 1)]);
+        // Pasek: POGODA usunięty (meteo w środku też), zostaje meteo 2 i nowy „Radary” – pozycje ciągłe.
+        let bar: Vec<(String, i64)> = c
+            .prepare("SELECT title, position FROM moz_bookmarks WHERE parent = 3 ORDER BY position").unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().flatten().collect();
+        assert_eq!(bar, vec![("Meteo".into(), 0), ("Radary".into(), 1)]);
+        assert!(gecko::read_conn("f", &c).is_ok());
+        // Idempotentnie: drugi raz nic nowego.
+        let again = apply_gecko(&mut c, &ch).unwrap();
+        assert_eq!((again.folders_created, again.moved, again.removed), (0, 0, 0));
     }
 }
