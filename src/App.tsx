@@ -12,6 +12,7 @@ import { ThemeProvider } from "./lib/theme";
 import { ComingSoon } from "./pages/ComingSoon";
 import { Dashboard } from "./pages/Dashboard";
 import { LibraryView } from "./pages/LibraryView";
+import { Backups } from "./pages/Backups";
 import { Settings } from "./pages/Settings";
 import "./pages/pages.css";
 
@@ -55,6 +56,7 @@ export default function App() {
                       {route === "home" && <Dashboard onNavigate={navigate} />}
                       {route === "library" && <LibraryView />}
                       {route === "settings" && <Settings />}
+                      {route === "backups" && <Backups />}
                       {r.phase && <ComingSoon route={r} />}
                     </motion.div>
                   </AnimatePresence>

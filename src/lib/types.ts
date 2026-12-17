@@ -52,3 +52,31 @@ export interface ScanProgress {
   bookmarks: number;
   error: string | null;
 }
+
+export type BackupReason = "manual" | "auto" | "before-write" | "before-restore";
+
+export interface BackupEntry {
+  sourceKey: string;
+  browser: string;
+  browserName: string;
+  profileName: string;
+  engine: Engine;
+  originalPath: string;
+  file: string;
+  bytes: number;
+  bookmarks: number;
+}
+
+export interface Backup {
+  id: string;
+  createdAt: number;
+  reason: BackupReason;
+  entries: BackupEntry[];
+  totalBytes: number;
+  failed: [string, string][];
+}
+
+export interface RestoreResult {
+  restored: string[];
+  safetyBackupId: string | null;
+}

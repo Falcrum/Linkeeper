@@ -1,6 +1,6 @@
-import { BookMarked, Copy, FolderTree, LayoutDashboard, Link2Off, PenLine, RefreshCcw, Settings, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, BookMarked, Copy, FolderTree, LayoutDashboard, Link2Off, PenLine, RefreshCcw, Settings, type LucideIcon } from "lucide-react";
 
-export type RouteId = "home" | "library" | "duplicates" | "deadlinks" | "organize" | "rename" | "sync" | "settings";
+export type RouteId = "home" | "library" | "duplicates" | "deadlinks" | "organize" | "rename" | "sync" | "backups" | "settings";
 
 export interface Route {
   id: RouteId;
@@ -19,6 +19,7 @@ export const routes: Route[] = [
   { id: "organize", label: "Reorganizacja", icon: FolderTree, section: "Porządki", phase: 6, description: "Propozycje folderów pogrupowanych według tematu" },
   { id: "rename", label: "Nazwy", icon: PenLine, section: "Porządki", phase: 6, description: "Krótkie, czytelne nazwy mówiące, czym jest strona" },
   { id: "sync", label: "Synchronizacja", icon: RefreshCcw, section: "Zapis", phase: 4, description: "Bezpieczny zapis zmian do przeglądarek, z kopią zapasową" },
+  { id: "backups", label: "Kopie zapasowe", icon: ArchiveRestore, section: "Zapis", description: "Kopie zakładek robione przed każdą zmianą – przywrócisz je jednym kliknięciem" },
   { id: "settings", label: "Ustawienia", icon: Settings, description: "Wygląd, przeglądarki i aktualizacje" },
 ];
 

@@ -6,3 +6,5 @@ export { Skeleton } from "./Skeleton";
 export { Progress } from "./Progress";
 export { Segmented } from "./Segmented";
 export { ToastProvider, useToast } from "./Toast";
+export { Dialog } from "./Dialog";
+export { Checkbox } from "./Checkbox";

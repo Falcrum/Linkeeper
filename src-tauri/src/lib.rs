@@ -1,9 +1,11 @@
+mod backup;
 mod browsers;
 mod library;
 mod model;
 mod scan;
 mod urlnorm;
 
+use backup::{Backup, Reason};
 use model::Library;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -18,14 +20,24 @@ struct AppInfo {
     arch: &'static str,
 }
 
-/// Ścieżka do bazy biblioteki w %APPDATA%\com.falcrum.bookmend.
-struct DbPath(PathBuf);
+/// Ścieżki danych aplikacji w %APPDATA%\com.falcrum.bookmend.
+struct Paths {
+    db: PathBuf,
+    backups: PathBuf,
+}
 
 type CmdResult<T> = Result<T, String>;
 
 fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
+    format!("{e:#}")
 }
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> CmdResult<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(err)?.map_err(|e| format!("{e:#}"))
+}
+
+/// Codzienna automatyczna kopia: robimy ją, jeśli ostatnia jest starsza niż doba.
+const AUTO_BACKUP_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
 
 #[tauri::command]
 fn app_info(app: tauri::AppHandle) -> AppInfo {
@@ -40,33 +52,116 @@ fn app_info(app: tauri::AppHandle) -> AppInfo {
 
 /// Zwraca ostatnio zapisaną bibliotekę (pustą, jeśli nie było jeszcze skanu).
 #[tauri::command]
-async fn get_library(db: tauri::State<'_, DbPath>) -> CmdResult<Library> {
-    let path = db.0.clone();
-    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<Library> {
-        let conn = library::open(&path)?;
-        library::load(&conn)
-    })
-    .await
-    .map_err(err)?
-    .map_err(err)
+async fn get_library(paths: tauri::State<'_, Paths>) -> CmdResult<Library> {
+    let db = paths.db.clone();
+    blocking(move || library::load(&library::open(&db)?)).await
 }
 
 /// Skanuje wszystkie przeglądarki, zapisuje wynik i zwraca nową bibliotekę.
-/// Postęp wysyła zdarzeniami `scan-progress`.
+/// Postęp wysyła zdarzeniami `scan-progress`. Raz na dobę robi przy okazji automatyczną kopię.
 #[tauri::command]
-async fn scan_browsers(app: tauri::AppHandle, db: tauri::State<'_, DbPath>) -> CmdResult<Library> {
-    let path = db.0.clone();
-    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<Library> {
+async fn scan_browsers(app: tauri::AppHandle, paths: tauri::State<'_, Paths>) -> CmdResult<Library> {
+    let (db, backups) = (paths.db.clone(), paths.backups.clone());
+    blocking(move || {
         let lib = scan::scan_all(|p| {
             let _ = app.emit("scan-progress", p);
         });
-        let mut conn = library::open(&path)?;
+        let mut conn = library::open(&db)?;
         library::replace_all(&mut conn, &lib)?;
+
+        let last = backup::list(&backups)?.first().map(|b| b.created_at).unwrap_or(0);
+        if model::now_ms() - last > AUTO_BACKUP_EVERY_MS {
+            let profiles = browsers::discover();
+            if !profiles.is_empty() && backup::create(&backups, &profiles, Reason::Auto).is_ok() {
+                let _ = backup::prune(&backups, backup::KEEP_AUTO);
+                let _ = app.emit("backups-changed", ());
+            }
+        }
         Ok(lib)
     })
     .await
-    .map_err(err)?
-    .map_err(err)
+}
+
+#[tauri::command]
+async fn list_backups(paths: tauri::State<'_, Paths>) -> CmdResult<Vec<Backup>> {
+    let root = paths.backups.clone();
+    blocking(move || backup::list(&root)).await
+}
+
+/// Ręczna kopia wszystkich wykrytych profili.
+#[tauri::command]
+async fn create_backup(paths: tauri::State<'_, Paths>) -> CmdResult<Backup> {
+    let root = paths.backups.clone();
+    blocking(move || {
+        let profiles = browsers::discover();
+        if profiles.is_empty() {
+            anyhow::bail!("nie znaleziono żadnej przeglądarki z zakładkami");
+        }
+        backup::create(&root, &profiles, Reason::Manual)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RestoreResult {
+    restored: Vec<String>,
+    /// Kopia stanu sprzed przywrócenia – pozwala cofnąć przywrócenie.
+    safety_backup_id: Option<String>,
+}
+
+/// Przywraca kopię (wszystkie profile albo tylko `only`).
+/// Błąd zaczynający się od `RUNNING:` oznacza, że trzeba zamknąć wymienione przeglądarki.
+#[tauri::command]
+async fn restore_backup(id: String, only: Vec<String>, paths: tauri::State<'_, Paths>) -> CmdResult<RestoreResult> {
+    let root = paths.backups.clone();
+    blocking(move || {
+        let b = backup::load(&root, &id)?;
+        let chosen: Vec<_> = b.entries.iter().filter(|e| only.is_empty() || only.contains(&e.source_key)).collect();
+        if chosen.is_empty() {
+            anyhow::bail!("nic do przywrócenia");
+        }
+
+        let defs: Vec<(&str, &str)> = chosen
+            .iter()
+            .filter_map(|e| browsers::BROWSERS.iter().find(|d| d.id == e.browser))
+            .map(|d| (d.name, d.exe))
+            .collect();
+        let running = backup::running(&defs);
+        if !running.is_empty() {
+            anyhow::bail!("RUNNING:{}", running.join(", "));
+        }
+
+        // Najpierw kopia tego, co jest teraz – żeby przywrócenie dało się cofnąć.
+        let keys: Vec<&str> = chosen.iter().map(|e| e.source_key.as_str()).collect();
+        let current: Vec<_> = browsers::discover().into_iter().filter(|p| keys.contains(&p.key().as_str())).collect();
+        let safety = if current.is_empty() { None } else { Some(backup::create(&root, &current, Reason::BeforeRestore)?) };
+
+        let restored = backup::restore_files(&root, &b, &only)?;
+        let _ = backup::prune(&root, backup::KEEP_AUTO);
+        Ok(RestoreResult { restored, safety_backup_id: safety.map(|s| s.id) })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn delete_backup(id: String, paths: tauri::State<'_, Paths>) -> CmdResult<()> {
+    let root = paths.backups.clone();
+    blocking(move || backup::delete(&root, &id)).await
+}
+
+/// Otwiera folder kopii (konkretnej albo wszystkich) w Eksploratorze.
+#[tauri::command]
+fn open_backup_folder(id: Option<String>, paths: tauri::State<'_, Paths>) -> CmdResult<()> {
+    let dir = match id {
+        Some(id) => backup::dir_of(&paths.backups, &id).map_err(err)?,
+        None => {
+            std::fs::create_dir_all(&paths.backups).map_err(err)?;
+            paths.backups.clone()
+        }
+    };
+    std::process::Command::new("explorer").arg(dir).spawn().map_err(err)?;
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -75,10 +170,19 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
-            app.manage(DbPath(dir.join("library.db")));
+            app.manage(Paths { db: dir.join("library.db"), backups: dir.join("backups") });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_info, get_library, scan_browsers])
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            get_library,
+            scan_browsers,
+            list_backups,
+            create_backup,
+            restore_backup,
+            delete_backup,
+            open_backup_folder
+        ])
         .run(tauri::generate_context!())
         .expect("błąd podczas uruchamiania aplikacji");
 }

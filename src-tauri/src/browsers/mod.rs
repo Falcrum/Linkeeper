@@ -15,6 +15,8 @@ pub struct BrowserDef {
     pub base: Base,
     /// Ścieżka względna katalogu „User Data” (Chromium) lub katalogu z `profiles.ini` (Gecko).
     pub rel: &'static str,
+    /// Nazwa procesu – do sprawdzania, czy przeglądarka jest uruchomiona.
+    pub exe: &'static str,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -25,21 +27,21 @@ pub enum Base {
 
 /// Wszystkie obsługiwane przeglądarki. Kolejność = kolejność w UI.
 pub const BROWSERS: &[BrowserDef] = &[
-    BrowserDef { id: "chrome", name: "Google Chrome", engine: Engine::Chromium, base: Base::Local, rel: r"Google\Chrome\User Data" },
-    BrowserDef { id: "edge", name: "Microsoft Edge", engine: Engine::Chromium, base: Base::Local, rel: r"Microsoft\Edge\User Data" },
-    BrowserDef { id: "firefox", name: "Firefox", engine: Engine::Gecko, base: Base::Roaming, rel: r"Mozilla\Firefox" },
-    BrowserDef { id: "opera", name: "Opera", engine: Engine::Chromium, base: Base::Roaming, rel: r"Opera Software\Opera Stable" },
-    BrowserDef { id: "operagx", name: "Opera GX", engine: Engine::Chromium, base: Base::Roaming, rel: r"Opera Software\Opera GX Stable" },
-    BrowserDef { id: "brave", name: "Brave", engine: Engine::Chromium, base: Base::Local, rel: r"BraveSoftware\Brave-Browser\User Data" },
-    BrowserDef { id: "vivaldi", name: "Vivaldi", engine: Engine::Chromium, base: Base::Local, rel: r"Vivaldi\User Data" },
-    BrowserDef { id: "yandex", name: "Yandex Browser", engine: Engine::Chromium, base: Base::Local, rel: r"Yandex\YandexBrowser\User Data" },
-    BrowserDef { id: "chromium", name: "Chromium", engine: Engine::Chromium, base: Base::Local, rel: r"Chromium\User Data" },
-    BrowserDef { id: "chrome-beta", name: "Chrome Beta", engine: Engine::Chromium, base: Base::Local, rel: r"Google\Chrome Beta\User Data" },
-    BrowserDef { id: "chrome-canary", name: "Chrome Canary", engine: Engine::Chromium, base: Base::Local, rel: r"Google\Chrome SxS\User Data" },
-    BrowserDef { id: "zen", name: "Zen", engine: Engine::Gecko, base: Base::Roaming, rel: r"zen" },
-    BrowserDef { id: "librewolf", name: "LibreWolf", engine: Engine::Gecko, base: Base::Roaming, rel: r"librewolf" },
-    BrowserDef { id: "waterfox", name: "Waterfox", engine: Engine::Gecko, base: Base::Roaming, rel: r"Waterfox" },
-    BrowserDef { id: "floorp", name: "Floorp", engine: Engine::Gecko, base: Base::Roaming, rel: r"Floorp" },
+    BrowserDef { id: "chrome", name: "Google Chrome", engine: Engine::Chromium, base: Base::Local, rel: r"Google\Chrome\User Data", exe: "chrome.exe" },
+    BrowserDef { id: "edge", name: "Microsoft Edge", engine: Engine::Chromium, base: Base::Local, rel: r"Microsoft\Edge\User Data", exe: "msedge.exe" },
+    BrowserDef { id: "firefox", name: "Firefox", engine: Engine::Gecko, base: Base::Roaming, rel: r"Mozilla\Firefox", exe: "firefox.exe" },
+    BrowserDef { id: "opera", name: "Opera", engine: Engine::Chromium, base: Base::Roaming, rel: r"Opera Software\Opera Stable", exe: "opera.exe" },
+    BrowserDef { id: "operagx", name: "Opera GX", engine: Engine::Chromium, base: Base::Roaming, rel: r"Opera Software\Opera GX Stable", exe: "opera.exe" },
+    BrowserDef { id: "brave", name: "Brave", engine: Engine::Chromium, base: Base::Local, rel: r"BraveSoftware\Brave-Browser\User Data", exe: "brave.exe" },
+    BrowserDef { id: "vivaldi", name: "Vivaldi", engine: Engine::Chromium, base: Base::Local, rel: r"Vivaldi\User Data", exe: "vivaldi.exe" },
+    BrowserDef { id: "yandex", name: "Yandex Browser", engine: Engine::Chromium, base: Base::Local, rel: r"Yandex\YandexBrowser\User Data", exe: "browser.exe" },
+    BrowserDef { id: "chromium", name: "Chromium", engine: Engine::Chromium, base: Base::Local, rel: r"Chromium\User Data", exe: "chrome.exe" },
+    BrowserDef { id: "chrome-beta", name: "Chrome Beta", engine: Engine::Chromium, base: Base::Local, rel: r"Google\Chrome Beta\User Data", exe: "chrome.exe" },
+    BrowserDef { id: "chrome-canary", name: "Chrome Canary", engine: Engine::Chromium, base: Base::Local, rel: r"Google\Chrome SxS\User Data", exe: "chrome.exe" },
+    BrowserDef { id: "zen", name: "Zen", engine: Engine::Gecko, base: Base::Roaming, rel: r"zen", exe: "zen.exe" },
+    BrowserDef { id: "librewolf", name: "LibreWolf", engine: Engine::Gecko, base: Base::Roaming, rel: r"librewolf", exe: "librewolf.exe" },
+    BrowserDef { id: "waterfox", name: "Waterfox", engine: Engine::Gecko, base: Base::Roaming, rel: r"Waterfox", exe: "waterfox.exe" },
+    BrowserDef { id: "floorp", name: "Floorp", engine: Engine::Gecko, base: Base::Roaming, rel: r"Floorp", exe: "floorp.exe" },
 ];
 
 /// Znaleziony profil gotowy do odczytu.
