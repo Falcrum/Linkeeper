@@ -257,7 +257,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     const lib = demoAssemble();
     setLibrary(lib);
     return {
-      results: plan.items.map((i) => ({ key: i.key, browserName: i.browserName, profileName: i.profileName, ok: true, error: null, removed: i.removedUrls, updated: i.updatedUrls, renamed: i.renamed, moved: i.moved, foldersCreated: i.newFolders, added: i.added, skippedUrls: 0, queued: viaExtension.includes(i.key) && i.extension })),
+      results: plan.items.map((i) => ({ key: i.key, browserName: i.browserName, profileName: i.profileName, ok: true, error: null, removed: i.removedUrls, updated: i.updatedUrls, renamed: i.renamed, moved: i.moved, foldersCreated: i.newFolders, added: i.added, skippedUrls: 0, unconfirmed: 0, queued: viaExtension.includes(i.key) && i.extension })),
       backupId: `${Date.now()}-before-write`,
       synced: !plan.items.some((i) => viaExtension.includes(i.key) && i.extension),
       library: lib,

@@ -38,8 +38,18 @@ export function LibraryView() {
   }, []);
 
   const searchIndex = useMemo(
-    () => library?.nodes.filter((n) => n.kind === "url").map((n) => ({ n, hay: norm(`${n.title} ${n.url ?? ""}`) })) ?? [],
-    [library],
+    () => {
+      if (!library) return [];
+      // Szukamy też po folderach i przeglądarce – porządek ułożony w folderach pomaga potem znaleźć stronę.
+      const browserOf = new Map(library.sources.map((s) => [s.key, s.browserName]));
+      const pathOf = (n: { parentId: string | null }) => {
+        const parts: string[] = [];
+        for (let p = n.parentId ? index.byId.get(n.parentId) : undefined; p; p = p.parentId ? index.byId.get(p.parentId) : undefined) parts.push(p.title);
+        return parts.join(" ");
+      };
+      return library.nodes.filter((n) => n.kind === "url").map((n) => ({ n, hay: norm(`${n.title} ${n.url ?? ""} ${pathOf(n)} ${browserOf.get(n.source) ?? ""}`) }));
+    },
+    [library, index],
   );
 
   const q = norm(deferred.trim());
@@ -87,7 +97,7 @@ export function LibraryView() {
               ref={searchRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Szukaj w ${library.stats.bookmarks.toLocaleString("pl-PL")} zakładkach…`}
+              placeholder={`Szukaj w ${library.stats.bookmarks.toLocaleString("pl-PL")} zakładkach – po nazwie, adresie albo folderze…`}
               onKeyDown={(e) => e.key === "Escape" && setQuery("")}
             />
             <AnimatePresence>

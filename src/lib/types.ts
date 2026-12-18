@@ -177,6 +177,8 @@ export interface WriteResult {
   foldersCreated: number;
   added: number;
   skippedUrls: number;
+  /** Zmiany, których ponowny odczyt profilu nie potwierdził. */
+  unconfirmed: number;
   /** Przekazane rozszerzeniu – zostanie zastosowane w ciągu ok. 30 s. */
   queued: boolean;
 }

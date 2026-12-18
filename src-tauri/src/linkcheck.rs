@@ -138,10 +138,11 @@ pub fn classify_error(description: &str, timeout: bool) -> (Status, String) {
     }
     // Windows: „No such host is known”, Linux: „failed to lookup address”, ogólnie „dns error”.
     if d.contains("dns error") || d.contains("no such host") || d.contains("failed to lookup") || d.contains("name or service not known") {
-        return (Status::Dead, "Domena nie istnieje".into());
+        // Jednorazowy błąd DNS nie przesądza – domena może działać tylko w VPN albo chwilowo nie odpowiadać.
+        return (Status::Unsure, "Domena nie odpowiada (DNS) – mogła wygasnąć albo działa tylko w sieci firmowej / VPN".into());
     }
     if d.contains("connection refused") || d.contains("actively refused") || d.contains("(os error 10061)") {
-        return (Status::Dead, "Serwer odrzuca połączenia".into());
+        return (Status::Unsure, "Serwer odrzuca połączenia – może być chwilowo wyłączony".into());
     }
     if d.contains("certificate") || d.contains("tls") || d.contains("handshake") {
         return (Status::Unsure, "Problem z certyfikatem bezpieczeństwa strony".into());
@@ -316,8 +317,9 @@ mod tests {
 
     #[test]
     fn network_errors() {
-        assert_eq!(classify_error("error sending request | dns error | No such host is known. (os error 11001)", false).0, Status::Dead);
-        assert_eq!(classify_error("tcp connect error | No connection could be made because the target machine actively refused it. (os error 10061)", false).0, Status::Dead);
+        // „Martwe” tylko po jawnej odpowiedzi serwera (404/410); problemy z dostępnością – do sprawdzenia.
+        assert_eq!(classify_error("error sending request | dns error | No such host is known. (os error 11001)", false).0, Status::Unsure);
+        assert_eq!(classify_error("tcp connect error | No connection could be made because the target machine actively refused it. (os error 10061)", false).0, Status::Unsure);
         assert_eq!(classify_error("operation timed out", true).0, Status::Unsure);
         assert_eq!(classify_error("invalid peer certificate: Expired", false).0, Status::Unsure);
     }

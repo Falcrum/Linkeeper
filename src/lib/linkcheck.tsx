@@ -35,7 +35,7 @@ function demoResult(key: string, url: string): CheckResult {
   const r = hash(key);
   const base = { urlKey: key, url, checkedAt: Date.now(), finalUrl: null as string | null, code: 200 as number | null };
   if (r < 0.09) return { ...base, status: "dead", code: 404, reason: "Nie znaleziono strony (404)" };
-  if (r < 0.13) return { ...base, status: "dead", code: null, reason: "Domena nie istnieje" };
+  if (r < 0.13) return { ...base, status: "unsure", code: null, reason: "Domena nie odpowiada (DNS) – mogła wygasnąć albo działa tylko w VPN" };
   if (r < 0.2) {
     const u = new URL(url);
     return { ...base, status: "redirect", code: 200, finalUrl: `https://${u.host.replace(/^www\./, "")}/nowa${u.pathname.replace(/\/$/, "")}`, reason: "Strona przeniosła się pod nowy adres" };

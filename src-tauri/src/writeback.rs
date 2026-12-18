@@ -49,6 +49,11 @@ pub struct Changes {
 }
 
 impl Changes {
+    /// Liczba pojedynczych zmian (do raportu, co nie dało się potwierdzić).
+    pub fn count(&self) -> usize {
+        self.remove.len() + self.set_url.len() + self.set_title.len() + self.new_folders.len() + self.moves.len() + self.new_urls.len()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.remove.is_empty() && self.set_url.is_empty() && self.set_title.is_empty() && self.new_folders.is_empty() && self.moves.is_empty() && self.new_urls.is_empty()
     }
@@ -130,7 +135,8 @@ pub struct Applied {
     pub moved: usize,
     pub folders_created: usize,
     pub added: usize,
-    /// Zmiany adresów, których nie dało się bezpiecznie zapisać (Firefox, patrz `url_hash`).
+    /// Zmiany pominięte: adresy, których nie da się bezpiecznie zapisać (Firefox, patrz `url_hash`),
+    /// albo wpisy, których folder docelowy zniknął między skanem a zapisem.
     pub skipped_urls: usize,
 }
 
@@ -251,7 +257,11 @@ pub fn apply_chromium(json_text: &str, ch: &Changes) -> Result<(String, Applied)
     let mut alias: HashMap<String, String> = HashMap::new(); // id tymczasowe → id w pliku
     for f in &ch.new_folders {
         let parent = alias.get(&f.parent).cloned().unwrap_or_else(|| f.parent.clone());
-        let Some(p) = roots.values_mut().find_map(|r| find_mut(r, &parent)) else { continue };
+        let Some(p) = roots.values_mut().find_map(|r| find_mut(r, &parent)) else {
+            // Folder nadrzędny zniknął między skanem a zapisem – nie udajemy, że się udało.
+            done.skipped_urls += 1;
+            continue;
+        };
         let kids = p.get_mut("children").and_then(Value::as_array_mut).context("rodzic nowego folderu nie jest folderem")?;
         if let Some(existing) = kids.iter().find(|k| k.get("type").and_then(Value::as_str) == Some("folder") && k.get("name").and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(&f.title))) {
             alias.insert(f.id.clone(), chromium_id(existing).unwrap_or_default());
@@ -277,7 +287,10 @@ pub fn apply_chromium(json_text: &str, ch: &Changes) -> Result<(String, Applied)
     // 4b. Nowe zakładki – na koniec folderu; jeśli folder ma już ten adres, pomijamy.
     for u in &ch.new_urls {
         let parent = alias.get(&u.parent).cloned().unwrap_or_else(|| u.parent.clone());
-        let Some(kids) = roots.values_mut().find_map(|r| find_mut(r, &parent)).and_then(|p| p.get_mut("children")).and_then(Value::as_array_mut) else { continue };
+        let Some(kids) = roots.values_mut().find_map(|r| find_mut(r, &parent)).and_then(|p| p.get_mut("children")).and_then(Value::as_array_mut) else {
+            done.skipped_urls += 1;
+            continue;
+        };
         if kids.iter().any(|k| k.get("url").and_then(Value::as_str) == Some(u.url.as_str())) {
             continue;
         }
@@ -489,7 +502,10 @@ pub fn apply_gecko(conn: &mut Connection, ch: &Changes) -> Result<Applied> {
             Some(id) => *id,
             None => match row_id(&tx, &f.parent)? {
                 Some((id, _)) => id,
-                None => continue,
+                None => {
+                    done.skipped_urls += 1;
+                    continue;
+                }
             },
         };
         let existing: Option<i64> = tx
@@ -531,7 +547,10 @@ pub fn apply_gecko(conn: &mut Connection, ch: &Changes) -> Result<Applied> {
                 Some(id) => *id,
                 None => match row_id(&tx, &u.parent)? {
                     Some((id, _)) => id,
-                    None => continue,
+                    None => {
+                        done.skipped_urls += 1;
+                        continue;
+                    }
                 },
             };
             let exists: Option<i64> = tx

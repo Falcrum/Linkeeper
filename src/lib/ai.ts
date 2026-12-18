@@ -95,10 +95,26 @@ const SCHEMA = {
   additionalProperties: false,
 } as const;
 
-/** Lista zakładek dla modelu: krótkie id (oszczędza tokeny), tytuł, adres. */
+/**
+ * Znacznik eksportu: 3 litery wyliczone z listy zakładek. Wchodzi w każde id („kqz12”),
+ * więc odpowiedź na inny eksport (inną porcję, starszy plik) nie przypisze nazw nie tym stronom.
+ */
+export function batchTag(nodes: BNode[]): string {
+  let h = 2166136261;
+  for (const n of nodes) for (let i = 0; i < n.id.length; i++) h = Math.imul(h ^ n.id.charCodeAt(i), 16777619) >>> 0;
+  let tag = "";
+  for (let i = 0; i < 3; i++) {
+    tag += String.fromCharCode(97 + (h % 26));
+    h = Math.floor(h / 26);
+  }
+  return tag;
+}
+
+/** Lista zakładek dla modelu: krótkie id ze znacznikiem eksportu, tytuł, adres. */
 export function batchPayload(nodes: BNode[]): string {
+  const tag = batchTag(nodes);
   return nodes
-    .map((n, i) => JSON.stringify({ id: String(i + 1), title: n.title.slice(0, 160), url: (n.url ?? "").slice(0, 200) }))
+    .map((n, i) => JSON.stringify({ id: `${tag}${i + 1}`, title: n.title.slice(0, 160), url: (n.url ?? "").slice(0, 200) }))
     .join("\n");
 }
 
@@ -107,8 +123,8 @@ export function bridgePrompt(nodes: BNode[], part?: { index: number; total: numb
   return `${head}${SYSTEM}
 
 Odpowiedz WYŁĄCZNIE jednym blokiem JSON w formacie:
-{"items":[{"id":"1","name":"…","category":"…","what":"…"}]}
-Bez żadnego tekstu przed ani po. Uwzględnij wszystkie ${nodes.length} zakładek.
+{"items":[{"id":"${batchTag(nodes)}1","name":"…","category":"…","what":"…"}]}
+Bez żadnego tekstu przed ani po. Uwzględnij wszystkie ${nodes.length} zakładek, z dokładnie tymi samymi id.
 
 Zakładki (jedna na linię):
 ${batchPayload(nodes)}`;
@@ -126,15 +142,16 @@ export const BRIDGE_FILE_NAME = "linkeeper-zakladki.md";
  * `only` – numery (od 1) zakładek do ujęcia, np. tylko tych, dla których brakuje odpowiedzi.
  */
 export function bridgeFile(nodes: BNode[], only?: Set<number>): string {
+  const tag = batchTag(nodes);
   const ids = nodes.map((_, i) => i + 1).filter((id) => !only || only.has(id));
+  // „|” rozdziela pola – w tytułach zamieniamy go na „¦”, żeby każda linia była jednoznaczna.
   const lines = ids.map((id) => {
     const n = nodes[id - 1]!;
-    return `${id} | ${n.title.replace(/\s+/g, " ").slice(0, 160)} | ${(n.url ?? "").slice(0, 200)}`;
+    return `${tag}${id} | ${n.title.replace(/\s+/g, " ").replace(/\|/g, "¦").slice(0, 160)} | ${(n.url ?? "").slice(0, 200)}`;
   });
   return `# Linkeeper – zakładki do uporządkowania
 
-${SYSTEM.replace('Zachowaj oryginalne "id".', "")}
-Pole "what" pomiń.
+${SYSTEM.replace(/\n- "what":[^\n]*/, "").replace('Zachowaj oryginalne "id".', "")}
 
 ## Jak odpowiedzieć
 Przygotuj plik tekstowy **linkeeper-odpowiedz.txt** do pobrania (jeśli nie możesz tworzyć plików – odpowiedz tekstem w bloku kodu).
@@ -146,12 +163,12 @@ id | krótka nazwa | Kategoria/Podkategoria
 
 Przykład:
 \`\`\`
-1 | Ventusky | Pogoda/Radary
-2 | Allegro – zamówienia | Zakupy
+${tag}1 | Ventusky | Pogoda/Radary
+${tag}2 | Allegro – zamówienia | Zakupy
 \`\`\`
 
 Zasady:
-- Uwzględnij wszystkie ${ids.length} zakładek, w kolejności, z tym samym numerem id.
+- Uwzględnij wszystkie ${ids.length} zakładek, w kolejności, z dokładnie tym samym id (np. ${tag}1).
 - Bez nagłówków, komentarzy i podsumowań – tylko linie w tym formacie.
 - Jeśli odpowiedź jest za długa na jeden raz, zrób kolejne części (linkeeper-odpowiedz-2.txt itd.) i kontynuuj od miejsca, w którym skończyłeś.
 
@@ -165,7 +182,7 @@ function parseLines(text: string): Record<string, unknown>[] | null {
   const out: Record<string, unknown>[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim().replace(/^[-*]\s+/, "").replace(/^\|/, "").replace(/\|$/, "").trim();
-    const m = /^(\d+)\s*\|\s*(.+)$/.exec(line);
+    const m = /^([a-z]{3}\d+|\d+)\s*\|\s*(.+)$/i.exec(line);
     if (!m) continue;
     const rest = m[2]!;
     const cut = rest.lastIndexOf("|");
@@ -180,7 +197,8 @@ function parseLines(text: string): Record<string, unknown>[] | null {
  * Czyta odpowiedź modelu (z API, wklejoną z czatu albo z pliku) i mapuje numery na węzły.
  * Rozumie JSON `{"items":[…]}` oraz linie `id | nazwa | kategoria`.
  */
-export function parseSuggestions(text: string, nodes: BNode[]): { suggestions: Suggestion[]; missing: number } {
+export function parseSuggestions(text: string, nodes: BNode[]): { suggestions: Suggestion[]; missing: number; foreign: number } {
+  const tag = batchTag(nodes);
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   let items: unknown;
@@ -199,10 +217,17 @@ export function parseSuggestions(text: string, nodes: BNode[]): { suggestions: S
 
   const out: Suggestion[] = [];
   const seen = new Set<number>();
+  // Pozycje bez znacznika tego eksportu (inna porcja, starszy plik) – nie zgadujemy, do czego należą.
+  let foreign = 0;
   for (const it of items) {
     if (!it || typeof it !== "object") continue;
     const r = it as Record<string, unknown>;
-    const idx = Number(r.id) - 1;
+    const m = /^([a-z]{3})(\d+)$/i.exec(String(r.id ?? "").trim());
+    if (!m || m[1]!.toLowerCase() !== tag) {
+      foreign++;
+      continue;
+    }
+    const idx = Number(m[2]) - 1;
     const node = nodes[idx];
     if (!node || seen.has(idx) || typeof r.name !== "string" || !r.name.trim()) continue;
     seen.add(idx);
@@ -213,8 +238,9 @@ export function parseSuggestions(text: string, nodes: BNode[]): { suggestions: S
       what: typeof r.what === "string" ? r.what.trim().slice(0, 200) : "",
     });
   }
+  if (!out.length && foreign) throw new ParseError(`To odpowiedź na inny eksport – tu numery zaczynają się od „${tag}”. Wczytaj odpowiedź na ten plik albo tę porcję.`);
   if (!out.length) throw new ParseError("Odpowiedź nie zawiera propozycji dla tych zakładek – czy to odpowiedź na właściwą porcję?");
-  return { suggestions: out, missing: nodes.length - out.length };
+  return { suggestions: out, missing: nodes.length - out.length, foreign };
 }
 
 export function chunk<T>(xs: T[], size: number): T[][] {
@@ -273,7 +299,7 @@ function demoAnswer(nodes: BNode[]): string {
       const base = d.split(".")[0] ?? d;
       const hay = `${d} ${n.title}`.toLowerCase();
       const category = rules.find(([re]) => re.test(hay))?.[1] ?? "Inne";
-      return { id: String(i + 1), name: base.charAt(0).toUpperCase() + base.slice(1), category, what: `Serwis ${d} (dane przykładowe).` };
+      return { id: `${batchTag(nodes)}${i + 1}`, name: base.charAt(0).toUpperCase() + base.slice(1), category, what: `Serwis ${d} (dane przykładowe).` };
     }),
   });
 }

@@ -73,7 +73,7 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
         if (res.stillRunning.length) {
           setError(`Nie udało się zamknąć: ${res.stillRunning.join(", ")}. Zamknij ręcznie i spróbuj ponownie.`);
           refresh();
-          return;
+          return; // `finally` uruchomi ponownie te, które zdążyliśmy zamknąć
         }
       }
       setPhase("writing");
@@ -83,15 +83,16 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
       const ok = r.results.filter((x) => x.ok).length;
       const queuedN = r.results.filter((x) => x.queued).length;
       toast.show({ text: queuedN ? "Zmiany przekazane – rozszerzenie zapisze je za chwilę" : r.synced ? "Zapisano zmiany we wszystkich przeglądarkach" : `Zapisano w ${ok} z ${r.results.length} profili` });
-      if (reopen && closed.length) {
-        await launchBrowsers(closed);
-        setRelaunched(true);
-      } else setRelaunched(false);
     } catch (e) {
       const msg = String(e);
       setError(msg.startsWith("RUNNING:") ? `Zamknij najpierw: ${msg.slice(8)}.` : msg);
       refresh();
     } finally {
+      // Ponownie otwieramy dokładnie te przeglądarki, które sami zamknęliśmy – także po błędzie.
+      if (reopen && closed.length) {
+        await launchBrowsers(closed).catch(() => {});
+        setRelaunched(true);
+      } else setRelaunched(false);
       setWriting(false);
       setPhase(null);
     }
@@ -164,7 +165,7 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
                     <div><b>{r.browserName}</b> · {r.profileName}</div>
                     <div className="text-caption">
                       {r.ok
-                        ? [r.removed && `usunięto ${num.format(r.removed)}`, r.updated && `zmieniono adres ${num.format(r.updated)}`, r.renamed && `nowe nazwy ${num.format(r.renamed)}`, r.foldersCreated && `nowe foldery ${num.format(r.foldersCreated)}`, r.added && `dodano ${num.format(r.added)}`, r.moved && `przeniesiono ${num.format(r.moved)}`, r.skippedUrls && `pominięto ${r.skippedUrls} zmian adresów`].filter(Boolean).join(" · ") || "bez zmian"
+                        ? [r.removed && `usunięto ${num.format(r.removed)}`, r.updated && `zmieniono adres ${num.format(r.updated)}`, r.renamed && `nowe nazwy ${num.format(r.renamed)}`, r.foldersCreated && `nowe foldery ${num.format(r.foldersCreated)}`, r.added && `dodano ${num.format(r.added)}`, r.moved && `przeniesiono ${num.format(r.moved)}`, r.skippedUrls && `pominięto ${r.skippedUrls}`, r.unconfirmed && `niepotwierdzone po odczycie: ${r.unconfirmed}`].filter(Boolean).join(" · ") || "bez zmian"
                         : r.error}
                     </div>
                   </div>
@@ -174,7 +175,7 @@ export function Sync({ onNavigate }: { onNavigate: (r: RouteId) => void }) {
                       : <Badge tone="success">zapisano przez rozszerzenie</Badge>)
                     : jobFor(r.key)?.status === "failed" ? <Badge tone="warning">częściowo ({jobFor(r.key)!.errors.length} błędów)</Badge>
                     : <Badge tone="accent"><Loader2 className="spin ico-inline" /> czeka na rozszerzenie</Badge>
-                  ) : r.ok && !r.skippedUrls ? <Badge tone="success">zapisano</Badge> : r.ok ? <Badge tone="warning">częściowo</Badge> : <Badge tone="danger">błąd</Badge>}
+                  ) : r.ok && !r.skippedUrls && !r.unconfirmed ? <Badge tone="success">zapisano i potwierdzono</Badge> : r.ok ? <Badge tone="warning">częściowo</Badge> : <Badge tone="danger">błąd</Badge>}
                 </motion.div>
               );
             })}

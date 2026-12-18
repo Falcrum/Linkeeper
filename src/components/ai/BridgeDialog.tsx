@@ -198,7 +198,7 @@ function ChunkBridge({ open, nodes, onClose, onDone, label, url, setFooter }: In
   const meta = { label, url };
 
   useEffect(() => {
-    if (open) { setPart(0); setCollected([]); setAnswer(""); setError(null); setCopied(false); }
+    if (open) { setPart(0); setCollected([]); setPartGot(new Map()); setAnswer(""); setError(null); setCopied(false); }
   }, [open]);
 
   const batch = batches[part] ?? [];
@@ -218,19 +218,35 @@ function ChunkBridge({ open, nodes, onClose, onDone, label, url, setFooter }: In
     }
   };
 
+  // Odpowiedzi na bieżącą porcję – można je wczytywać na raty (czat uciął, „kontynuuj”).
+  const [partGot, setPartGot] = useState<Map<string, Suggestion>>(new Map());
+  const partMissing = batch.length - partGot.size;
+
+  const advance = (got: Map<string, Suggestion>) => {
+    const all = [...collected, ...got.values()];
+    if (part + 1 >= batches.length) {
+      onDone(all);
+      return;
+    }
+    setCollected(all);
+    setPartGot(new Map());
+    setPart(part + 1);
+    setAnswer("");
+    setCopied(false);
+    setError(null);
+  };
+
   const accept = () => {
     try {
       const { suggestions } = parseSuggestions(answer, batch);
-      const all = [...collected, ...suggestions];
-      if (part + 1 >= batches.length) {
-        onDone(all);
-        return;
-      }
-      setCollected(all);
-      setPart(part + 1);
+      const got = new Map(partGot);
+      for (const s of suggestions) got.set(s.nodeId, s);
       setAnswer("");
-      setCopied(false);
-      setError(null);
+      if (got.size >= batch.length) advance(got);
+      else {
+        setPartGot(got);
+        setError(null);
+      }
     } catch (e) {
       setError(e instanceof ParseError ? e.message : String(e));
     }
@@ -238,16 +254,21 @@ function ChunkBridge({ open, nodes, onClose, onDone, label, url, setFooter }: In
 
   const acceptRef = useRef(accept);
   acceptRef.current = accept;
+  const advanceRef = useRef(advance);
+  advanceRef.current = advance;
   useEffect(() => {
     setFooter(
       <>
         <Button onClick={onClose}>Anuluj</Button>
+        {partGot.size > 0 && !answer.trim() && (
+          <Button onClick={() => advanceRef.current(partGot)}>{part + 1 < batches.length ? `Dalej bez ${partMissing}` : `Zakończ bez ${partMissing}`}</Button>
+        )}
         <Button variant="accent" icon={<Check />} disabled={!answer.trim()} onClick={() => acceptRef.current()}>
-          {part + 1 < batches.length ? "Wczytaj i dalej" : "Wczytaj odpowiedź"}
+          {partGot.size ? "Wczytaj dalszą część" : part + 1 < batches.length ? "Wczytaj i dalej" : "Wczytaj odpowiedź"}
         </Button>
       </>,
     );
-  }, [answer, part, batches.length, onClose, setFooter]);
+  }, [answer, part, batches.length, onClose, setFooter, partGot, partMissing]);
 
   return (
     <>
@@ -292,7 +313,7 @@ function ChunkBridge({ open, nodes, onClose, onDone, label, url, setFooter }: In
             <textarea
               ref={area}
               className="bridge__answer"
-              placeholder='{"items":[{"id":"1","name":"…"}]}'
+              placeholder='{"items":[{"id":"…","name":"…"}]}'
               value={answer}
               onChange={(e) => { setAnswer(e.target.value); setError(null); }}
               spellCheck={false}
@@ -300,6 +321,15 @@ function ChunkBridge({ open, nodes, onClose, onDone, label, url, setFooter }: In
           </li>
         </motion.ol>
       </AnimatePresence>
+
+      {partGot.size > 0 && (
+        <div className="callout callout--warning">
+          <div>
+            <b>Wczytano {partGot.size} z {batch.length}</b> w tej porcji – czat nie odpowiedział na {partMissing}. Napisz w czacie „kontynuuj” i wklej dalszą część
+            albo przejdź dalej bez brakujących.
+          </div>
+        </div>
+      )}
 
       <AnimatePresence>
         {error && (

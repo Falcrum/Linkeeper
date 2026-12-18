@@ -318,13 +318,9 @@ fn build_plan(db: &std::path::Path) -> anyhow::Result<(SyncPlan, std::collection
     let conn = library::open(db)?;
     let (sources, base) = library::load_scan(&conn)?;
     let ops = library::load_ops(&conn)?;
-    let mut pending_ops = ops.iter().filter(|o| !o.undone && !o.synced).count();
+    // Podgląd planu tylko czyta – potwierdzanie zmian robi `library::confirm_applied` po skanie.
+    let pending_ops = ops.iter().filter(|o| !o.undone && !o.synced).count();
     let changes = writeback::diff(&base, &ops);
-    // Wszystko, co czekało, jest już w przeglądarkach (np. zapisało je rozszerzenie) – porządkujemy historię.
-    if changes.is_empty() && pending_ops > 0 {
-        library::mark_synced(&conn)?;
-        pending_ops = 0;
-    }
     let seen = bridge::seen_sources(&conn)?;
     let queued = bridge::pending_sources(&conn)?;
     let profiles = browsers::discover();
@@ -393,6 +389,8 @@ struct WriteResult {
     folders_created: usize,
     added: usize,
     skipped_urls: usize,
+    /// Zmiany, których ponowny odczyt profilu nie potwierdził (np. folder docelowy zniknął).
+    unconfirmed: usize,
     /// Przekazane rozszerzeniu – zostanie zastosowane w ciągu ok. 30 s.
     queued: bool,
 }
@@ -469,6 +467,7 @@ async fn write_to_browsers(
                 added: 0,
                 skipped_urls: 0,
                 queued: false,
+                unconfirmed: 0,
             };
             let backed_up = snapshot.entries.iter().any(|e| e.source_key == item.key);
             let profile = profiles.iter().find(|p| p.key() == item.key);
@@ -531,16 +530,25 @@ async fn write_to_browsers(
                 added: 0,
                 skipped_urls: 0,
                 queued: false,
+                unconfirmed: 0,
             });
         }
-        let all_ok = results.iter().all(|r| r.ok && r.skipped_urls == 0 && !r.queued);
+        // Potwierdzenie z ponownego odczytu: co z planu nadal różni się od przeglądarek.
         let lib = scan::scan_all(|_| {});
         let mut conn = library::open(&db)?;
         library::store_scan(&mut conn, &lib)?;
-        if all_ok {
-            library::mark_synced(&conn)?;
+        let (fresh_sources, base) = library::load_scan(&conn)?;
+        let residual = writeback::diff(&base, &library::load_ops(&conn)?);
+        for r in results.iter_mut().filter(|r| r.ok && !r.queued) {
+            if let Some(e) = fresh_sources.iter().find(|s| s.key == r.key).and_then(|s| s.error.as_ref()) {
+                r.ok = false;
+                r.error = Some(format!("nie udało się odczytać profilu po zapisie: {e}"));
+                continue;
+            }
+            r.unconfirmed = residual.get(&r.key).map(writeback::Changes::count).unwrap_or(0);
         }
-        Ok(WriteReport { results, backup_id: snapshot.id, synced: all_ok, library: library::load(&conn)? })
+        let synced = !library::load_ops(&conn)?.iter().any(|o| !o.undone && !o.synced);
+        Ok(WriteReport { results, backup_id: snapshot.id, synced, library: library::load(&conn)? })
     })
     .await
 }

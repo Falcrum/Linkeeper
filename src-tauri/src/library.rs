@@ -151,10 +151,50 @@ pub fn load(conn: &Connection) -> Result<Library> {
 }
 
 /// Zapisuje nowy skan, wcześniej odnotowując zakładki usunięte w samych przeglądarkach.
+///
+/// Profil, którego nie udało się odczytać, zachowuje zakładki z ostatniego udanego skanu
+/// (z nowym opisem błędu) – inaczej czekające zmiany straciłyby punkt odniesienia.
+/// Na koniec potwierdza zmiany, które odczyt pokazał już w przeglądarkach.
 pub fn store_scan(conn: &mut Connection, lib: &Library) -> Result<()> {
     let (old_sources, old) = load_scan(conn)?;
     crate::removals::record_scan(conn, &old_sources, &old, &lib.sources, &lib.nodes)?;
-    replace_all(conn, lib)
+    let merged = keep_last_good(&old_sources, &old, lib);
+    replace_all(conn, &merged)?;
+    confirm_applied(conn)?;
+    Ok(())
+}
+
+fn keep_last_good(old_sources: &[Source], old: &[Node], lib: &Library) -> Library {
+    let mut sources = lib.sources.clone();
+    let mut nodes = lib.nodes.clone();
+    for s in sources.iter_mut().filter(|s| s.error.is_some()) {
+        let Some(prev) = old_sources.iter().find(|o| o.key == s.key) else { continue };
+        let kept: Vec<Node> = old.iter().filter(|n| n.source == s.key).cloned().collect();
+        if kept.is_empty() {
+            continue;
+        }
+        nodes.retain(|n| n.source != s.key);
+        nodes.extend(kept);
+        // Czas ostatniego UDANEGO odczytu – od niego liczymy, czy coś zmieniło się później.
+        s.scanned_at = prev.scanned_at;
+    }
+    Library::with_ops(sources, nodes, Vec::new())
+}
+
+/// Oznacza czekające zmiany jako zapisane, gdy odczyt przeglądarek nie pokazuje już żadnej
+/// różnicy. Profil nieczytelny zachowuje ostatni udany skan (`keep_last_good`), więc jego
+/// niezapisane zmiany nadal widać w różnicy i nie zostaną potwierdzone. Podgląd planu niczego nie oznacza.
+pub fn confirm_applied(conn: &Connection) -> Result<bool> {
+    let (_, base) = load_scan(conn)?;
+    let ops = load_ops(conn)?;
+    if !ops.iter().any(|o| !o.undone && !o.synced) {
+        return Ok(false);
+    }
+    if !crate::writeback::diff(&base, &ops).is_empty() {
+        return Ok(false);
+    }
+    mark_synced(conn)?;
+    Ok(true)
 }
 
 /// Surowy wynik ostatniego skanu – bez nałożonych zmian użytkownika.
@@ -390,6 +430,39 @@ mod tests {
         push_op(&mut conn, "Inna", &Op::Remove { ids: vec![] }).unwrap();
         assert_eq!(redo(&conn).unwrap(), None);
         assert_eq!(load(&conn).unwrap().ops.len(), 1);
+    }
+
+    #[test]
+    fn failed_read_keeps_last_good_scan_and_confirms_only_after_a_real_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(&dir.path().join("lib.db")).unwrap();
+        let nodes = chromium::parse("chrome:Default", include_str!("../tests/fixtures/chromium_bookmarks.json")).unwrap();
+        let src = |scanned_at: i64, error: Option<&str>| Source {
+            key: "chrome:Default".into(),
+            browser: "chrome".into(),
+            browser_name: "Google Chrome".into(),
+            engine: Engine::Chromium,
+            profile_name: "Kamil".into(),
+            profile_dir: "Default".into(),
+            bookmarks_path: "x".into(),
+            scanned_at,
+            error: error.map(str::to_string),
+        };
+        store_scan(&mut conn, &Library::new(vec![src(1, None)], nodes.clone())).unwrap();
+        let dup = nodes.iter().find(|n| n.title == "Ventusky").unwrap().id.clone();
+        push_op(&mut conn, "Usuń duplikat", &Op::Remove { ids: vec![dup.clone()] }).unwrap();
+
+        // Profil chwilowo nieczytelny: zakładki z ostatniego udanego skanu zostają, zmiana dalej czeka.
+        store_scan(&mut conn, &Library::new(vec![src(2, Some("plik zablokowany"))], vec![])).unwrap();
+        let (sources, base) = load_scan(&conn).unwrap();
+        assert_eq!(base.len(), nodes.len());
+        assert_eq!((sources[0].scanned_at, sources[0].error.as_deref()), (1, Some("plik zablokowany")));
+        assert!(load_ops(&conn).unwrap().iter().all(|o| !o.synced));
+
+        // Udany odczyt pokazuje, że duplikatu już nie ma – dopiero wtedy zmiana jest potwierdzona.
+        let applied: Vec<Node> = nodes.iter().filter(|n| n.id != dup).cloned().collect();
+        store_scan(&mut conn, &Library::new(vec![src(3, None)], applied)).unwrap();
+        assert!(load_ops(&conn).unwrap().iter().all(|o| o.synced));
     }
 
     #[test]
