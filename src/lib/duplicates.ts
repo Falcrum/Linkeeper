@@ -23,14 +23,18 @@ export interface DupGroup {
   sources: string[];
   /** Domyślnie proponowane do usunięcia (tylko dla `same`). */
   remove: string[];
+  /** Kopie w jednym profilu leżą w różnych folderach – każda może mieć inne przeznaczenie, więc nie scalamy hurtem. */
+  spread: boolean;
 }
 
 export interface DupAnalysis {
   same: DupGroup[];
   cross: DupGroup[];
   similar: DupGroup[];
-  /** Ile zakładek zniknie po scaleniu wszystkich grup `same`. */
+  /** Ile zakładek zniknie po scaleniu grup `same` z kopiami w tym samym folderze. */
   removable: number;
+  /** Grupy `same` z kopiami w różnych folderach – tylko pojedynczo, po decyzji użytkownika. */
+  spread: number;
 }
 
 const norm = (s: string) =>
@@ -107,6 +111,7 @@ export function analyze(lib: Library, byId: Map<string, BNode>): DupAnalysis {
       items,
       sources: [...new Set(nodes.map((n) => n.source))],
       remove: [],
+      spread: false,
     };
   };
 
@@ -114,6 +119,7 @@ export function analyze(lib: Library, byId: Map<string, BNode>): DupAnalysis {
     if (nodes.length < 2) continue;
     const g = mk(key, nodes);
     g.remove = removalFor(g.items);
+    g.spread = nodes.some((n) => nodes.some((m) => m.source === n.source && m.parentId !== n.parentId));
     if (g.remove.length) same.push(g);
     else cross.push(g);
   }
@@ -135,10 +141,12 @@ export function analyze(lib: Library, byId: Map<string, BNode>): DupAnalysis {
   }
 
   const bySize = (a: DupGroup, b: DupGroup) => b.items.length - a.items.length || a.title.localeCompare(b.title, "pl");
-  same.sort(bySize);
+  // Najpierw oczywiste (ten sam folder), potem wymagające decyzji.
+  same.sort((a, b) => Number(a.spread) - Number(b.spread) || bySize(a, b));
   cross.sort(bySize);
   similar.sort(bySize);
-  return { same, cross, similar, removable: same.reduce((s, g) => s + g.remove.length, 0) };
+  const sure = same.filter((g) => !g.spread);
+  return { same, cross, similar, removable: sure.reduce((s, g) => s + g.remove.length, 0), spread: same.length - sure.length };
 }
 
 /** Odpowiednik `ops::apply` z Rusta – używany tylko w podglądzie w przeglądarce. */

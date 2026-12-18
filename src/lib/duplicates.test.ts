@@ -37,10 +37,23 @@ describe("analyze", () => {
     // Zostaje kopia z podfolderu POGODA, mimo że druga jest starsza.
     expect(a.same[0].remove).toEqual([v2.id]);
     expect(a.same[0].remove).not.toContain(v1.id);
-    expect(a.removable).toBe(1);
+    // Kopie w różnych folderach (POGODA i Inne) – nie liczą się do hurtowego scalania.
+    expect(a.same[0].spread).toBe(true);
+    expect(a.removable).toBe(0);
+    expect(a.spread).toBe(1);
     expect(a.cross.map((g) => g.key)).toEqual(["meteo.pl"]);
     expect(a.similar).toHaveLength(1);
     expect(a.similar[0].items).toHaveLength(2);
+  });
+
+  it("copies in the same folder are merged in bulk", () => {
+    const { nodes, byId, pogoda } = setup();
+    const extra = node({ title: "meteo", url: "https://meteo.pl/#", urlKey: "meteo.pl", parentId: pogoda.id });
+    const a = analyze(lib([...nodes, extra]), byId);
+    const g = a.same.find((x) => x.key === "meteo.pl")!;
+    expect(g.spread).toBe(false);
+    expect(a.removable).toBe(1);
+    expect(a.same[0]!.key).toBe("meteo.pl");
   });
 
   it("respects a user-chosen keeper", () => {

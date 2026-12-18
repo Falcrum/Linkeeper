@@ -32,7 +32,8 @@ interface SuggestionsCtx {
   error: string | null;
   /** Szacunkowy koszt analizy brakujących w trybie API (USD). */
   estimate: number | null;
-  analyze: () => Promise<void>;
+  /** Analizuje brakujące – wszystkie albo tylko z podanego zakresu (np. jednego folderu). */
+  analyze: (scope?: BNode[]) => Promise<void>;
   cancel: () => void;
   clear: () => void;
 }
@@ -95,18 +96,19 @@ export function SuggestionsProvider({ children }: { children: React.ReactNode })
   const settings = loadAiSettings();
   const estimate = settings.mode === "api" ? (missing.length / 1000) * (MODELS.find((m) => m.id === settings.model)?.costPer1000 ?? 0) : null;
 
-  const analyze = useCallback(async () => {
-    if (!missing.length || running) return;
+  const analyze = useCallback(async (scope?: BNode[]) => {
+    const todo = scope ? missingIn(scope, proposals) : missing;
+    if (!todo.length || running) return;
     const s = loadAiSettings();
     setError(null);
     if (s.mode === "bridge") {
-      setBridgeNodes(missing);
+      setBridgeNodes(todo);
       return;
     }
     cancelled.current = false;
     setRunning(true);
-    const batches = chunk(missing, BATCH_API);
-    setProgress({ done: 0, total: missing.length });
+    const batches = chunk(todo, BATCH_API);
+    setProgress({ done: 0, total: todo.length });
     try {
       let done = 0;
       for (const b of batches) {
@@ -114,7 +116,7 @@ export function SuggestionsProvider({ children }: { children: React.ReactNode })
         const r = await suggestViaApi(b, s.model);
         merge(r.suggestions, b);
         done += b.length;
-        setProgress({ done, total: missing.length });
+        setProgress({ done, total: todo.length });
       }
     } catch (e) {
       setError(String(e));
@@ -122,7 +124,7 @@ export function SuggestionsProvider({ children }: { children: React.ReactNode })
       setRunning(false);
       setProgress(null);
     }
-  }, [missing, running, merge]);
+  }, [missing, running, merge, proposals]);
 
   const cancel = useCallback(() => { cancelled.current = true; }, []);
   const clear = useCallback(() => {
@@ -146,6 +148,18 @@ export function SuggestionsProvider({ children }: { children: React.ReactNode })
       />
     </Ctx.Provider>
   );
+}
+
+/** Strony z zakresu (jedna na adres), które nie mają jeszcze propozycji. */
+export function missingIn(scope: BNode[], proposals: Map<string, Proposal>): BNode[] {
+  const seen = new Set<string>();
+  const out: BNode[] = [];
+  for (const n of scope) {
+    if (n.kind !== "url" || !n.urlKey || seen.has(n.urlKey)) continue;
+    seen.add(n.urlKey);
+    if (!proposals.has(n.urlKey)) out.push(n);
+  }
+  return out;
 }
 
 export function useSuggestions() {

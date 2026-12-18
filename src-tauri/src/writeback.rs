@@ -854,6 +854,7 @@ mod tests {
                     crate::ops::MoveTo { id: ids("Ventusky"), path: vec!["Pogoda".into(), "Radary".into()] },
                 ],
                 prune_empty: true,
+                base: None,
             }),
         ]
     }
@@ -913,6 +914,7 @@ mod tests {
                 crate::ops::MoveTo { id: ids("RADAR"), path: vec!["Narzędzia".into()] },
             ],
             prune_empty: true,
+            base: None,
         })];
         let ch = diff(&base, &ops).remove("c").unwrap();
         assert_eq!(ch.remove, vec!["f1".to_string()]);

@@ -97,7 +97,7 @@ export type Op =
   | { type: "remove"; ids: string[] }
   | { type: "setUrl"; changes: { id: string; url: string }[] }
   | { type: "rename"; changes: { id: string; title: string }[] }
-  | { type: "organize"; root: "toolbar" | "other"; moves: { id: string; path: string[] }[]; pruneEmpty: boolean }
+  | { type: "organize"; root: "toolbar" | "other"; moves: { id: string; path: string[] }[]; pruneEmpty: boolean; base?: string | null }
   | { type: "add"; items: AddItem[] };
 
 /** Zakładka do dodania w profilu, w którym jej brakuje. */

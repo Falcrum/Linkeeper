@@ -5,13 +5,18 @@ import type { AddItem, BNode, Op, OpRecord } from "./types";
 export const NEW_PREFIX = "new:";
 
 /** Uproszczony odpowiednik `urlnorm::url_key` (wystarczający dla danych przykładowych). */
+const NOOP_FRAGMENTS = new Set(["top", "main", "content", "maincontent", "main-content", "start"]);
+
 export function urlKey(raw: string): string | null {
   try {
     const u = new URL(raw);
     if (u.protocol !== "http:" && u.protocol !== "https:") return null;
     // Parametry śledzące (utm_*, fbclid…) nie zmieniają strony – jak w `urlnorm::url_key`.
     for (const k of [...u.searchParams.keys()]) if (/^(utm_|fbclid$|gclid$)/i.test(k)) u.searchParams.delete(k);
-    return u.host.toLowerCase().replace(/^www\./, "") + u.pathname.replace(/\/+$/, "") + (u.search.length > 1 ? u.search : "");
+    // Fragment zostaje (rozdział dokumentu, widok aplikacji) – poza pustym, #top i zaznaczeniem tekstu.
+    const frag = u.hash.slice(1).split(":~:")[0]!;
+    const keepFrag = frag && !NOOP_FRAGMENTS.has(frag.toLowerCase());
+    return u.host.toLowerCase().replace(/^www\./, "") + u.pathname.replace(/\/+$/, "") + (u.search.length > 1 ? u.search : "") + (keepFrag ? `#${frag}` : "");
   } catch {
     return null;
   }
@@ -39,7 +44,7 @@ function applyOne(nodes: BNode[], op: Op): BNode[] {
       return nodes.map((n) => (m.get(n.id) ? { ...n, title: m.get(n.id)! } : n));
     }
     case "organize":
-      return organize(nodes, op.root, op.moves, op.pruneEmpty);
+      return organize(nodes, op.root, op.moves, op.pruneEmpty, op.base ?? null);
     case "add":
       return addItems(nodes, op.items);
   }
@@ -85,7 +90,7 @@ function addItems(input: BNode[], items: AddItem[]): BNode[] {
 
 const ROOT_ORDER = { toolbar: ["toolbar", "other", "unsorted", "menu"], other: ["other", "unsorted", "menu", "toolbar"] };
 
-function organize(input: BNode[], root: "toolbar" | "other", moves: { id: string; path: string[] }[], pruneEmpty: boolean): BNode[] {
+export function organize(input: BNode[], root: "toolbar" | "other", moves: { id: string; path: string[] }[], pruneEmpty: boolean, base: string | null = null): BNode[] {
   let nodes = input.map((n) => ({ ...n }));
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const nextPos = new Map<string, number>();
@@ -96,12 +101,16 @@ function organize(input: BNode[], root: "toolbar" | "other", moves: { id: string
     if (!folderByName.has(k)) folderByName.set(k, n.id);
   }
   const rootOf = new Map<string, string>();
-  for (const s of new Set(nodes.map((n) => n.source))) {
+  const baseNode = base ? byId.get(base) : undefined;
+  if (base) {
+    if (baseNode?.kind === "folder") rootOf.set(baseNode.source, baseNode.id);
+  } else for (const s of new Set(nodes.map((n) => n.source))) {
     for (const r of ROOT_ORDER[root]) {
       const f = nodes.find((n) => n.source === s && !n.parentId && n.root === r);
       if (f) { rootOf.set(s, f.id); break; }
     }
   }
+  const scope = base ? `in:${base.slice(base.indexOf("/") + 1)}:` : "";
   const created: BNode[] = [];
   const emptied = new Set<string>();
   const take = (p: string) => { const v = nextPos.get(p) ?? 0; nextPos.set(p, v + 1); return v; };
@@ -119,7 +128,7 @@ function organize(input: BNode[], root: "toolbar" | "other", moves: { id: string
       const k = `${parent}\u0000${seg.toLowerCase()}`;
       let id = folderByName.get(k);
       if (!id) {
-        id = `${n.source}/${NEW_PREFIX}${soFar}`;
+        id = `${n.source}/${NEW_PREFIX}${scope}${soFar}`;
         created.push({ id, source: n.source, parentId: parent, kind: "folder", title: seg, url: null, urlKey: null, dateAdded: Date.now(), position: take(parent), root: null });
         folderByName.set(k, id);
       }

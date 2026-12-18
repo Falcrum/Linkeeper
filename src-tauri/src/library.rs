@@ -231,7 +231,8 @@ pub fn load_scan(conn: &Connection) -> Result<(Vec<Source>, Vec<Node>)> {
                 kind: if r.get::<_, String>(3)? == "folder" { NodeKind::Folder } else { NodeKind::Url },
                 title: r.get(4)?,
                 url: r.get(5)?,
-                url_key: r.get(6)?,
+                // Klucz liczymy na nowo, żeby zmiana reguł normalizacji nie wyglądała jak usunięcie zakładek.
+                url_key: r.get::<_, Option<String>>(5)?.as_deref().and_then(crate::urlnorm::url_key).or(r.get(6)?),
                 date_added: r.get(7)?,
                 position: r.get(8)?,
                 root: r.get(9)?,

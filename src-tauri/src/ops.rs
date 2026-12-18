@@ -27,6 +27,10 @@ pub enum Op {
         moves: Vec<MoveTo>,
         /// Usuń foldery, które po przeniesieniu zostały puste.
         prune_empty: bool,
+        /// Folder, w którym powstają foldery tematyczne (zamiast folderu głównego). Gdy podany,
+        /// porządkowanie dotyczy tylko profilu tego folderu.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
     },
     /// Dodaje zakładki, których brakuje w danym profilu (np. skopiowane z innej przeglądarki).
     Add { items: Vec<AddItem> },
@@ -108,7 +112,7 @@ fn apply_one(mut nodes: Vec<Node>, op: &Op) -> Vec<Node> {
             }
             nodes
         }
-        Op::Organize { root, moves, prune_empty } => organize(nodes, root, moves, *prune_empty),
+        Op::Organize { root, moves, prune_empty, base } => organize(nodes, root, moves, *prune_empty, base.as_deref()),
         Op::Add { items } => add_items(nodes, items),
     }
 }
@@ -220,7 +224,7 @@ fn add_items(mut nodes: Vec<Node>, items: &[AddItem]) -> Vec<Node> {
     nodes
 }
 
-fn organize(mut nodes: Vec<Node>, root: &str, moves: &[MoveTo], prune_empty: bool) -> Vec<Node> {
+fn organize(mut nodes: Vec<Node>, root: &str, moves: &[MoveTo], prune_empty: bool, base: Option<&str>) -> Vec<Node> {
     let idx: HashMap<String, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), i)).collect();
     // Następna wolna pozycja w każdym folderze.
     let mut next_pos: HashMap<String, u32> = HashMap::new();
@@ -240,8 +244,17 @@ fn organize(mut nodes: Vec<Node>, root: &str, moves: &[MoveTo], prune_empty: boo
     }
     let mut emptied: HashSet<String> = HashSet::new();
     let sources: HashSet<String> = nodes.iter().map(|n| n.source.clone()).collect();
-    let roots: HashMap<String, String> =
-        sources.into_iter().filter_map(|s| target_root(&nodes, &s, root).map(|r| (s, r.id.clone()))).collect();
+    let roots: HashMap<String, String> = match base {
+        // Folder bazowy: tylko jego profil; gdy folder zniknął – nic nie przenosimy.
+        Some(b) => nodes
+            .iter()
+            .find(|n| n.id == b && n.kind == NodeKind::Folder)
+            .map(|n| HashMap::from([(n.source.clone(), n.id.clone())]))
+            .unwrap_or_default(),
+        None => sources.into_iter().filter_map(|s| target_root(&nodes, &s, root).map(|r| (s, r.id.clone()))).collect(),
+    };
+    // Id nowych folderów musi być unikalne także względem porządkowania w innym miejscu profilu.
+    let scope = base.map(|b| format!("in:{}:", b.split_once('/').map_or(b, |x| x.1))).unwrap_or_default();
 
     for m in moves {
         let Some(&i) = idx.get(&m.id) else { continue };
@@ -262,7 +275,7 @@ fn organize(mut nodes: Vec<Node>, root: &str, moves: &[MoveTo], prune_empty: boo
             parent = match folder_by_name.get(&key) {
                 Some(id) => id.clone(),
                 None => {
-                    let id = format!("{source}/{NEW_PREFIX}{so_far}");
+                    let id = format!("{source}/{NEW_PREFIX}{scope}{so_far}");
                     let pos = next_pos.entry(parent.clone()).or_insert(0);
                     created.push(Node {
                         id: id.clone(),
@@ -417,7 +430,7 @@ mod tests {
     fn organize_reuses_existing_folder_and_creates_missing_ones() {
         let base = nodes();
         let moves = mv(&base, &["meteo.pl", "RADAR"], &["Pogoda", "Radary"]);
-        let after = apply(base.clone(), &[op(Op::Organize { root: "toolbar".into(), moves, prune_empty: true })]);
+        let after = apply(base.clone(), &[op(Op::Organize { root: "toolbar".into(), moves, prune_empty: true, base: None })]);
         let pogoda = after.iter().find(|n| n.title == "POGODA").expect("istniejący folder zostaje (ma podfolder)");
         let radary = after.iter().find(|n| n.title == "Radary").unwrap();
         assert!(radary.id.contains("/new:"), "nowy folder ma tymczasowe id");
@@ -431,19 +444,38 @@ mod tests {
     fn organize_prunes_only_emptied_folders_and_is_undoable() {
         let base = nodes();
         let moves = mv(&base, &["meteo.pl", "RADAR"], &["Narzędzia"]);
-        let rec_on = op(Op::Organize { root: "toolbar".into(), moves: moves.clone(), prune_empty: true });
+        let rec_on = op(Op::Organize { root: "toolbar".into(), moves: moves.clone(), prune_empty: true, base: None });
         let after = apply(base.clone(), &[rec_on.clone()]);
         assert!(!after.iter().any(|n| n.title == "POGODA"), "opróżniony folder usunięty");
         assert!(after.iter().any(|n| n.title == "Other bookmarks"), "puste foldery główne zostają");
-        let kept = apply(base.clone(), &[op(Op::Organize { root: "toolbar".into(), moves, prune_empty: false })]);
+        let kept = apply(base.clone(), &[op(Op::Organize { root: "toolbar".into(), moves, prune_empty: false, base: None })]);
         assert!(kept.iter().any(|n| n.title == "POGODA"));
         let undone = OpRecord { undone: true, ..rec_on };
         assert_eq!(apply(base.clone(), &[undone]), base);
     }
 
     #[test]
+    fn organize_inside_a_folder_touches_only_that_profile() {
+        let mut base = nodes();
+        // Druga przeglądarka z tą samą stroną – nie może się ruszyć.
+        let other: Vec<Node> = base.iter().map(|n| Node { id: format!("x{}", n.id), source: "edge:Default".into(), parent_id: n.parent_id.as_ref().map(|p| format!("x{p}")), ..n.clone() }).collect();
+        base.extend(other);
+        let pogoda = base.iter().find(|n| n.title == "POGODA" && n.source != "edge:Default").unwrap().id.clone();
+        let mut moves = mv(&base, &["meteo.pl"], &["Prognozy"]);
+        let edge_copy = base.iter().find(|n| n.title.starts_with("meteo.pl") && n.source == "edge:Default").unwrap().id.clone();
+        moves.push(MoveTo { id: edge_copy.clone(), path: vec!["Prognozy".into()] });
+        let after = apply(base.clone(), &[op(Op::Organize { root: "toolbar".into(), moves, prune_empty: false, base: Some(pogoda.clone()) })]);
+        let prognozy = after.iter().find(|n| n.title == "Prognozy").unwrap();
+        assert_eq!(prognozy.parent_id.as_deref(), Some(pogoda.as_str()), "folder tematyczny powstaje w wybranym folderze");
+        assert_eq!(after.iter().filter(|n| n.title == "Prognozy").count(), 1);
+        let e_before = base.iter().find(|n| n.id == edge_copy).unwrap();
+        let e_after = after.iter().find(|n| n.id == edge_copy).unwrap();
+        assert_eq!(e_before.parent_id, e_after.parent_id, "inny profil bez zmian");
+    }
+
+    #[test]
     fn organize_json_shape_is_stable() {
-        let o = Op::Organize { root: "toolbar".into(), moves: vec![MoveTo { id: "a".into(), path: vec!["X".into()] }], prune_empty: true };
+        let o = Op::Organize { root: "toolbar".into(), moves: vec![MoveTo { id: "a".into(), path: vec!["X".into()] }], prune_empty: true, base: None };
         let v = serde_json::to_value(&o).unwrap();
         assert_eq!(v["type"], "organize");
         assert_eq!(v["pruneEmpty"], true);

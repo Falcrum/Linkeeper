@@ -31,6 +31,18 @@ describe("applyOps – rename i organize", () => {
     expect(out.filter((x) => x.parentId === radary.id).map((x) => x.id)).toEqual(["c/a1", "c/a3"]);
   });
 
+  it("w wybranym folderze tworzy tematy wewnątrz niego i nie rusza innych profili", () => {
+    const edge = base.map((x) => ({ ...x, id: x.id.replace("c/", "e/"), source: "e", parentId: x.parentId?.replace("c/", "e/") ?? null }));
+    const out = applyOps([...base, ...edge], [rec({ type: "organize", root: "toolbar", pruneEmpty: false, base: "c/f1", moves: [
+      { id: "c/a1", path: ["Prognozy"] }, { id: "e/a1", path: ["Prognozy"] },
+    ] })]);
+    const made = out.filter((x) => x.title === "Prognozy");
+    expect(made).toHaveLength(1);
+    expect(made[0]!.parentId).toBe("c/f1");
+    expect(made[0]!.id).toBe("c/new:in:f1:Prognozy");
+    expect(out.find((x) => x.id === "e/a1")!.parentId).toBe("e/f1");
+  });
+
   it("usuwa tylko opróżnione foldery, a cofnięcie przywraca stan", () => {
     const op = rec({ type: "organize", root: "other", pruneEmpty: true, moves: [{ id: "c/a1", path: ["X"] }, { id: "c/a2", path: ["X"] }] });
     const out = applyOps(base, [op]);

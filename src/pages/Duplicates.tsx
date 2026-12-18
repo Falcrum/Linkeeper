@@ -74,7 +74,7 @@ export function Duplicates() {
 
   const mergeAll = async () => {
     setConfirmAll(false);
-    const ids = analysis.same.flatMap((g) => removalFor(g.items, keepers[g.key]));
+    const ids = analysis.same.filter((g) => !g.spread).flatMap((g) => removalFor(g.items, keepers[g.key]));
     await apply(`Scalono wszystkie duplikaty (−${ids.length})`, { type: "remove", ids });
     undoToast(`Usunięto ${num.format(ids.length)} zbędnych kopii`);
   };
@@ -112,7 +112,7 @@ export function Duplicates() {
   };
 
   const tabs: { id: Tab; label: string; value: number; hint: string; icon: typeof Copy; color: string }[] = [
-    { id: "same", label: "W tej samej przeglądarce", value: analysis.removable, hint: `${analysis.same.length} stron zapisanych kilka razy`, icon: Copy, color: "var(--warning)" },
+    { id: "same", label: "W tej samej przeglądarce", value: analysis.removable, hint: analysis.spread ? `${analysis.same.length - analysis.spread} w tym samym folderze · ${analysis.spread} w różnych` : `${analysis.same.length} stron zapisanych kilka razy`, icon: Copy, color: "var(--warning)" },
     { id: "missing", label: "Brakuje w niektórych", value: missing.length + deleted.length, hint: "stron, których nie ma we wszystkich przeglądarkach", icon: Layers, color: "var(--accent)" },
     { id: "similar", label: "Podobne", value: analysis.similar.length, hint: "ten sam tytuł, inny adres", icon: Sparkles, color: "var(--info)" },
   ];
@@ -136,7 +136,7 @@ export function Duplicates() {
       <div className="dup-bar">
         {tab === "same" && (
           <>
-            <div className="text-secondary">W każdej przeglądarce zostawię jedną kopię – tę z podfolderu, z tytułem, najstarszą. Kliknij wiersz, żeby wybrać inną.</div>
+            <div className="text-secondary">„Scal wszystkie” usuwa tylko kopie leżące w tym samym folderze. Strony zapisane w różnych folderach (np. w projekcie i w kolekcji) są na końcu listy – scalasz je pojedynczo. Kliknij wiersz, żeby wybrać, która kopia zostaje.</div>
             <Button variant="accent" icon={<GitMerge />} disabled={!analysis.removable} onClick={() => setConfirmAll(true)}>Scal wszystkie ({num.format(analysis.removable)})</Button>
           </>
         )}
@@ -293,7 +293,8 @@ export function Duplicates() {
         footer={<><Button onClick={() => setConfirmAll(false)}>Anuluj</Button><Button variant="accent" icon={<GitMerge />} onClick={mergeAll}>Scal ({num.format(analysis.removable)})</Button></>}
       >
         <p className="text-secondary">
-          Usunę {num.format(analysis.removable)} zbędnych kopii z {analysis.same.length} grup. W każdej przeglądarce zostanie jedna zakładka na stronę.
+          Usunę {num.format(analysis.removable)} zbędnych kopii z {analysis.same.length - analysis.spread} grup – tylko te leżące w tym samym folderze.
+          {analysis.spread > 0 && <> {analysis.spread} {analysis.spread === 1 ? "strona zapisana" : "stron zapisanych"} w różnych folderach zostaje bez zmian – zdecydujesz o nich pojedynczo.</>}
         </p>
         <div className="callout callout--info"><Info /><div>Zmiana trafia na razie tylko do biblioteki Linkeepera – przeglądarki zmienią się dopiero przy synchronizacji, po automatycznej kopii zapasowej. Możesz to cofnąć (Ctrl+Z).</div></div>
       </Dialog>
@@ -323,6 +324,7 @@ function GroupCard({ group, tab, sources, keepers, onKeep, onMerge, onRemoveOne 
           <div>{group.title}</div>
           <div className="text-caption">{group.domain}</div>
         </div>
+        {tab === "same" && group.spread && <Badge tone="accent">różne foldery</Badge>}
         <Badge tone={tab === "same" ? "warning" : "accent"}>×{group.items.length}</Badge>
         <Button variant="subtle" iconOnly icon={<ExternalLink />} aria-label="Otwórz stronę" onClick={() => void openExternal(group.url)} />
         {tab === "same" && <Button icon={<Combine />} onClick={onMerge}>Scal</Button>}
